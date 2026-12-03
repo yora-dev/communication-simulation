@@ -1,0 +1,6 @@
+{
+  "name": "ECEG-3174 CommLab",
+  "description": "Interactive communication systems simulator for ECEG-3174 covering signal analysis, FFT, AM, FM, AWGN channels, and end-to-end receiver evaluation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
