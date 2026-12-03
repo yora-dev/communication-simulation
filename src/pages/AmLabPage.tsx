@@ -330,6 +330,8 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="Baseband Message & High-Frequency Carrier"
+                  subtitle={`fm = ${messageFrequency} Hz · fc = ${carrierFrequency} Hz · Ac = ${carrierAmplitude.toFixed(2)} V`}
+                  description="Compares the low-frequency modulating message m(t) against the unmodulated high-frequency cosine carrier c(t). Notice fc ≫ fm so multiple carrier cycles fit inside each message period."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, Math.min(duration, 2 / messageFrequency)]}
@@ -356,6 +358,14 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
 
                 <SignalPlot
                   title="Modulated AM Waveform & Analytic Envelope"
+                  subtitle={`Mode: ${mode.toUpperCase().replace('_', '-')} · μ = ${modulationIndex.toFixed(2)}`}
+                  description={
+                    mode === 'conventional'
+                      ? modulationIndex > 1
+                        ? 'Overmodulation (μ > 1) forces 1 + μ·m_norm(t) negative, pinching the envelope at 0 V and flipping carrier phase by 180°.'
+                        : 'The red analytic envelope |z(t)| traces the upper boundary Ac[1 + μ·m_norm(t)] smoothly between A_min and A_max without phase reversals.'
+                      : 'In suppressed-carrier modes (DSB-SC / SSB), the envelope reflects |m(t)| (or its analytic magnitude) and carrier phase inverts at message zero crossings.'
+                  }
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, Math.min(duration, 2.5 / messageFrequency)]}
@@ -385,6 +395,13 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="AM Passband Spectrum (Carrier & Sidebands)"
                   subtitle={`LSB = ${result.theoretical.lsbFreqHz} Hz · fc = ${carrierFrequency} Hz · USB = ${result.theoretical.usbFreqHz} Hz`}
+                  description={
+                    mode === 'conventional'
+                      ? 'Shows the strong carrier spike at fc flanked by symmetric Lower (fc - fm) and Upper (fc + fm) sidebands each of height μ·Ac / 2.'
+                      : mode === 'dsb_sc'
+                        ? 'Carrier at fc is suppressed (0 V), leaving all transmitted power inside the symmetric LSB and USB sidebands.'
+                        : 'Single-Sideband filtering eliminates both the carrier and one redundant sideband, halving occupied RF bandwidth to fm.'
+                  }
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
@@ -408,6 +425,11 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="Original vs Demodulated Message"
                   subtitle={`Correlation r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
+                  description={
+                    mode === 'conventional'
+                      ? 'Compares the transmitted message m(t) against the envelope-detected output. Any divergence at μ > 1 highlights nonlinear envelope rectification distortion.'
+                      : 'Compares m(t) with the synchronous coherent detector output. Phase error Δθ on the local oscillator attenuates the recovered signal by cos(Δθ).'
+                  }
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[

@@ -233,6 +233,8 @@ export const ComparePage: React.FC<{ preset?: ComparePreset | null }> = ({ prese
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="Transmitted Waveforms: AM vs FM"
+                  subtitle={`AM μ = ${amModulationIndex.toFixed(2)} · FM Δf = ${fmFrequencyDeviationHz} Hz (β = ${beta.toFixed(2)})`}
+                  description="Contrasts the amplitude-varying envelope of Conventional AM (blue) with the constant-amplitude, frequency-varying FM carrier (amber) carrying the exact same message."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, 0.02]}
@@ -259,6 +261,8 @@ export const ComparePage: React.FC<{ preset?: ComparePreset | null }> = ({ prese
 
                 <SignalPlot
                   title="Transmitted Spectra: AM (2f_m) vs FM (Carson)"
+                  subtitle={`AM BW = ${comparison.am.bandwidthEstimateHz.toFixed(0)} Hz · FM Carson BW = ${comparison.fm.bandwidthEstimateHz.toFixed(0)} Hz`}
+                  description="Shows how AM concentrates power into three narrow lines (fc and fc ± fm) while FM distributes constant carrier power across a wider set of Bessel sidebands."
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
@@ -293,6 +297,8 @@ export const ComparePage: React.FC<{ preset?: ComparePreset | null }> = ({ prese
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="Noisy Channel Outputs: r_AM(t) vs r_FM(t)"
+                  subtitle={`Shared Loss = ${attenuationDb} dB · Target SNR = ${snrDb} dB · Seed = ${seed}`}
+                  description="Shows both modulated waveforms after passing through identical path loss and AWGN noise calibrated to each signal's post-attenuation power."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, 0.02]}
@@ -319,6 +325,8 @@ export const ComparePage: React.FC<{ preset?: ComparePreset | null }> = ({ prese
 
                 <SignalPlot
                   title="Recovered Baseband Messages vs Original m(t)"
+                  subtitle={`AM r = ${comparison.am.reconstructionCorrelation.toFixed(3)} · FM r = ${comparison.fm.reconstructionCorrelation.toFixed(3)}`}
+                  description="Compares the AM envelope-detected output and FM demodulated output directly against the original message m(t) to evaluate noise immunity under identical SNR."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[

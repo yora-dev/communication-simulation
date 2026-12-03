@@ -214,6 +214,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <SignalPlot
           title="Sample Link Preview: Conventional AM Transmission & Channel Noise"
           subtitle="fc = 1200 Hz · fm = 100 Hz · μ = 0.75 · Attenuation = 3 dB · SNR = 18 dB"
+          description="Compares the clean modulated AM carrier s(t) leaving the transmitter against the attenuated and AWGN-corrupted waveform r(t) arriving at the receiver input."
           xLabel="Time (s)"
           yLabel="Amplitude (V)"
           height={230}
@@ -239,6 +240,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <SignalPlot
           title="Sample Link Preview: Original vs Recovered Baseband Message"
           subtitle={`Correlation r = ${preview.reconstructionCorrelation.toFixed(4)} · RMSE = ${preview.reconstructionRmse.toFixed(4)} V`}
+          description="Overlays the original baseband message m(t) with the envelope-detected output m̂(t) after channel loss and noise; high correlation indicates faithful waveform recovery."
           xLabel="Time (s)"
           yLabel="Amplitude (V)"
           height={230}

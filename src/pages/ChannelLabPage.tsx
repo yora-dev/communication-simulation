@@ -253,6 +253,7 @@ export const ChannelLabPage: React.FC = () => {
           <SignalPlot
             title="Channel Input vs Attenuated + AWGN Output"
             subtitle={`Attenuation = ${attenuationDb} dB (G = ${result.channel.linearGain.toFixed(3)}) · Requested SNR = ${snrDb} dB · Measured SNR = ${Number.isFinite(result.channel.measuredSnrDb) ? result.channel.measuredSnrDb.toFixed(2) + ' dB' : '∞'}`}
+            description="Overlays the transmitted waveform s(t) (gray) with the channel output r(t) = G·s(t) + n(t) (blue). Notice how decibel attenuation shrinks the signal envelope while AWGN adds random zero-mean fluctuations."
             xLabel="Time (s)"
             yLabel="Amplitude (V)"
             defaultXRange={[0, 0.025]}
@@ -281,6 +282,7 @@ export const ChannelLabPage: React.FC = () => {
             <SignalPlot
               title="Isolated AWGN Noise Component n(t)"
               subtitle={`Seed = ${seed} · Measured Noise Power Pn = ${result.channel.noisePowerMeasured.toExponential(3)} V²`}
+              description="Displays the standalone zero-mean Gaussian noise sample sequence generated from the active seed. Keeping the seed fixed reproduces the exact same waveform for controlled experiments."
               xLabel="Time (s)"
               yLabel="Noise Amplitude (V)"
               defaultXRange={[0, 0.025]}
@@ -299,6 +301,8 @@ export const ChannelLabPage: React.FC = () => {
 
             <SignalPlot
               title="Channel Input vs Output Spectrum (Noise Floor)"
+              subtitle="Logarithmic scale (dBV) from DC to 4 kHz"
+              description="Compares signal spectral peaks before and after the channel on a dBV scale. White noise raises a flat broadband floor across all frequencies, masking weak spectral components at low SNR."
               xLabel="Frequency (Hz)"
               yLabel="Magnitude (dBV)"
               yZeroLine={false}

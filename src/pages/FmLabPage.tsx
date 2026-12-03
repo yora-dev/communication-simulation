@@ -280,6 +280,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="FM Modulated Waveform (Constant Envelope)"
                   subtitle="Notice frequency compression on positive peaks and expansion on negative troughs"
+                  description={`Shows s(t) = Ac cos[2πfct + β sin(2πfmt)] with constant peak amplitude ${carrierAmplitude.toFixed(2)} V. Information is carried solely in zero-crossing spacing rather than amplitude height.`}
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, Math.min(duration, 2 / messageFrequency)]}
@@ -299,6 +300,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="Instantaneous Frequency f_i(t)"
                   subtitle={`f_c = ${carrierFrequency} Hz ± Δf = ${frequencyDeviationHz} Hz`}
+                  description={`Tracks the carrier frequency swinging symmetrically around fc = ${carrierFrequency} Hz between ${carrierFrequency - frequencyDeviationHz} Hz and ${carrierFrequency + frequencyDeviationHz} Hz in direct proportion to m(t).`}
                   xLabel="Time (s)"
                   yLabel="Frequency (Hz)"
                   yZeroLine={false}
@@ -321,6 +323,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="FM Spectrum vs Theoretical Bessel Sidebands"
                   subtitle={`Carson’s Rule B_T = 2(Δf + f_m) = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`}
+                  description="Overlays the numerical FFT (black) with theoretical Bessel sideband stems Ac|Jn(β)| (red) at fc ± n·fm. Notice how higher β spreads energy across more sidebands and can null the carrier near β ≈ 2.405."
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
@@ -355,6 +358,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="Original vs FM Demodulated Message"
                   subtitle={`Correlation r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
+                  description="Compares the original message m(t) against the output recovered by unwrapping the analytic signal phase, differentiating to estimate fi(t), subtracting fc, and low-pass filtering."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[

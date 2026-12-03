@@ -303,6 +303,7 @@ export const PmLabPage: React.FC<{ preset?: PmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="PM Modulated Waveform (Constant Envelope)"
                   subtitle="Maximum cycle compression occurs on steepest positive slope of m(t)"
+                  description={`Shows s(t) = Ac cos[2πfct + Δθ cos(2πfmt)] with constant peak amplitude ${carrierAmplitude.toFixed(2)} V. Unlike FM, peak carrier frequency compression occurs where dm/dt is steepest rather than at the peaks of m(t).`}
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   defaultXRange={[0, Math.min(duration, 2 / messageFrequency)]}
@@ -320,10 +321,11 @@ export const PmLabPage: React.FC<{ preset?: PmLabPreset | null }> = ({ preset })
                 />
 
                 <SignalPlot
-                  title="Phase Deviation Δφ(t) & Instantaneous Frequency f_i(t)"
+                  title="Phase Deviation Δφ(t) & Original Message m(t)"
                   subtitle={`Δθ = ±${phaseDeviationRad.toFixed(2)} rad · Δf_eq = ±${equivFreqDevHz.toFixed(1)} Hz`}
+                  description="Overlays carrier phase deviation Δφ(t) = kp·m(t) (purple) against the modulating message m(t) (dashed black), confirming that phase varies directly in lockstep with message amplitude."
                   xLabel="Time (s)"
-                  yLabel="Phase (rad)"
+                  yLabel="Amplitude / Phase (V, rad)"
                   defaultXRange={[0, Math.min(duration, 2.5 / messageFrequency)]}
                   traces={[
                     {
@@ -352,6 +354,7 @@ export const PmLabPage: React.FC<{ preset?: PmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="PM Spectrum vs Theoretical Bessel Sidebands"
                   subtitle={`Carson’s Rule B_T = 2(Δθ + 1)f_m = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`}
+                  description="Compares the numerical FFT magnitude spectrum (black) with theoretical Bessel sideband heights Ac|Jn(Δθ)| (red) at fc ± n·fm. Bandwidth grows linearly with fm because Δθ stays fixed."
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
@@ -386,6 +389,7 @@ export const PmLabPage: React.FC<{ preset?: PmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="Original vs PM Demodulated Message"
                   subtitle={`Correlation r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
+                  description="Compares the original message m(t) against the waveform recovered by subtracting the carrier phase 2πfct from the unwrapped analytic phase and low-pass filtering."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[

@@ -402,6 +402,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
                   <SignalPlot
                     title="Stage 2 & 3: Transmitted s(t) vs Channel Output r(t)"
                     subtitle={`Attenuation = -${attenuationDb} dB · Measured Channel SNR = ${Number.isFinite(sim.channel.measuredSnrDb) ? sim.channel.measuredSnrDb.toFixed(2) + ' dB' : '∞'}`}
+                    description="Shows the modulated passband signal leaving the transmitter (gray) versus the attenuated, noise-corrupted signal arriving at the receiver front end (blue)."
                     xLabel="Time (s)"
                     yLabel="Amplitude (V)"
                     defaultXRange={[0, Math.min(duration, 0.03)]}
@@ -429,6 +430,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
                   <SignalPlot
                     title="Stage 1 vs Stage 5: Original Message m(t) vs Recovered Message m̂(t)"
                     subtitle={`Correlation r = ${sim.reconstructionCorrelation.toFixed(4)} · RMSE = ${sim.reconstructionRmse.toFixed(4)} V`}
+                    description="Direct end-to-end fidelity check comparing the source waveform m(t) against the demodulated and low-pass filtered receiver output m̂(t). Bandlimiting rounds sharp pulse/triangle corners slightly."
                     xLabel="Time (s)"
                     yLabel="Amplitude (V)"
                     traces={[
@@ -458,6 +460,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
                   <SignalPlot
                     title="Transmitted vs Received Passband Spectrum"
                     subtitle={`Estimated RF Bandwidth = ${sim.bandwidthEstimateHz.toFixed(0)} Hz`}
+                    description="Compares the clean modulated RF spectrum centered at fc against the received passband spectrum scaled by channel attenuation and embedded in broadband AWGN."
                     xLabel="Frequency (Hz)"
                     yLabel="Magnitude (V)"
                     defaultXRange={[0, Math.min(samplingRate / 2, carrierFrequency + 1500)]}
@@ -484,6 +487,8 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
 
                   <SignalPlot
                     title="Baseband Input vs Recovered Output Spectrum"
+                    subtitle={`Fundamental message frequency fm = ${messageFrequency} Hz`}
+                    description="Compares the spectral harmonics of the original baseband message m(t) against the demodulated baseband output m̂(t), showing residual in-band noise and filter attenuation of higher harmonics."
                     xLabel="Frequency (Hz)"
                     yLabel="Magnitude (V)"
                     defaultXRange={[0, Math.max(800, messageFrequency * 6)]}

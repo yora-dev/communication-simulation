@@ -24,6 +24,7 @@ interface SignalPlotProps {
   xPrecision?: number;
   yPrecision?: number;
   subtitle?: string;
+  description?: string;
 }
 
 function niceTicks(min: number, max: number, targetCount = 6): number[] {
@@ -70,6 +71,7 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
   defaultXRange = null,
   yZeroLine = true,
   subtitle,
+  description,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -621,6 +623,12 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
           <span className="font-mono tabular-nums">{traces[0].x.length} pts</span>
         ) : null}
       </div>
+
+      {description && (
+        <p className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+          {description}
+        </p>
+      )}
     </div>
   );
 };
