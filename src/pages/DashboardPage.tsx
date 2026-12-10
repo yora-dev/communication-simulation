@@ -2,9 +2,14 @@ import React, { useMemo } from 'react';
 import {
   Activity,
   ArrowRight,
+  BarChart3,
+  Binary,
   BookOpen,
+  Cpu,
   GitCompare,
+  Layers,
   Radio,
+  ShieldCheck,
   Sliders,
   Waves,
   Workflow,
@@ -21,6 +26,11 @@ export type NavPageId =
   | 'channel_lab'
   | 'system_sim'
   | 'compare'
+  | 'chapter4_rx'
+  | 'sampling_coding'
+  | 'pulse_mod'
+  | 'digital_mod'
+  | 'ofdm_lab'
   | 'theory';
 
 interface DashboardPageProps {
@@ -142,9 +152,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       icon: GitCompare,
     },
     {
+      id: 'chapter4_rx',
+      title: 'Ch. 4: Receiver & Link Budget',
+      subtitle: 'Noise effects on AM/FM/PM, pre/post-detection SNR, Noise Figure, thermal sensitivity & Friis link budget.',
+      icon: ShieldCheck,
+    },
+    {
+      id: 'sampling_coding',
+      title: 'Ch. 5A: Sampling, PCM & DM',
+      subtitle: 'Nyquist aliasing, sinc/ZOH reconstruction, uniform PCM, DPCM/Jayant ADPCM & 1-bit Delta Modulation.',
+      icon: BarChart3,
+    },
+    {
+      id: 'pulse_mod',
+      title: 'Ch. 5B: Pulse Mod (PAM/PWM/PPM)',
+      subtitle: 'Time-aligned PAM, trailing-edge PWM with LPF recovery, and constant-width PPM comparison.',
+      icon: Cpu,
+    },
+    {
+      id: 'digital_mod',
+      title: 'Ch. 5C: Digital Mod (ASK–16QAM)',
+      subtitle: 'BASK, BFSK, BPSK, QPSK & 16-QAM passband waveforms, constellations, coherent detection & real BER.',
+      icon: Binary,
+    },
+    {
+      id: 'ofdm_lab',
+      title: 'Ch. 5D: Introductory OFDM',
+      subtitle: 'IFFT/FFT multi-carrier synthesis, cyclic prefix, sinc orthogonality, PAPR & AWGN constellation.',
+      icon: Layers,
+    },
+    {
       id: 'theory',
       title: 'Theory & Guided Labs',
-      subtitle: 'University derivations and 8 structured ECEG-3174 experiments with one-click parameter presets.',
+      subtitle: 'University derivations and structured ECEG-3174 experiments with one-click parameter presets.',
       icon: BookOpen,
     },
   ];

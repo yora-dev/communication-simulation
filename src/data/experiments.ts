@@ -118,6 +118,53 @@ export const THEORY_SECTIONS: TheorySection[] = [
       'Unlike FM, peak phase deviation Δθ is independent of fm, so Carson bandwidth scales linearly with fm.',
     ],
   },
+  {
+    id: 'rx_noise_link',
+    title: '08. Receiver Noise Figure, Sensitivity & Friis Link Budget (Ch. 4)',
+    summary:
+      'Receiver sensitivity limits how weak a signal can be reliably demodulated in the presence of thermal noise kTB and internal receiver noise.',
+    equations: [
+      { label: 'Noise Factor & Figure', formula: 'F = SNR_in / SNR_out ≥ 1,   NF_dB = 10·log10(F)' },
+      { label: 'Thermal Sensitivity', formula: 'S_min = k·T·B·F·SNR_min,   k = 1.380649e-23 J/K' },
+      { label: 'Friis Link Budget', formula: 'P_rx(dBm) = P_tx + G_tx + G_rx - L_sys - 20·log10(4πdf/c)' },
+    ],
+    keyPoints: [
+      'Noise Factor F is linear and dimensionless, while Noise Figure NF is expressed in dB.',
+      'Wideband FM improves post-detection SNR as (3/2)·β²·γ above the ~10 dB pre-detection threshold.',
+      'Friis Free-Space Path Loss assumes unobstructed far-field line-of-sight propagation (d ≫ λ).',
+    ],
+  },
+  {
+    id: 'sampling_pcm_coding',
+    title: '09. Sampling, Quantization, PCM, DPCM/ADPCM & Delta Modulation (Ch. 5)',
+    summary:
+      'Analog-to-digital waveform coding converts continuous signals into discrete binary streams via sampling, quantization, and differential prediction.',
+    equations: [
+      { label: 'Uniform PCM SQNR', formula: 'SQNR_dB ≈ 6.02·n + 1.76  (full-scale sinusoid)' },
+      { label: 'DPCM Predictor', formula: 'x̂[n] = α·x̃[n-1],   d[n] = x[n] - x̂[n]' },
+      { label: 'DM Slope Limit', formula: 'Δ·f_s ≥ 2π·f_m·A_m  (avoids slope overload)' },
+    ],
+    keyPoints: [
+      'Sinc interpolation recovers bandlimited signals without error whenever fs ≥ 2·f_max.',
+      'ADPCM adapts the quantizer step size Δ[n] backward via Jayant multipliers to track fast and quiet segments.',
+      '1-bit Delta Modulation trades high oversampling rate for simple comparator hardware.',
+    ],
+  },
+  {
+    id: 'digital_ofdm',
+    title: '10. Pulse Modulation, Bandpass Digital Modulation & OFDM (Ch. 5)',
+    summary:
+      'Pulse and digital modulation encode analog samples or discrete bits onto carrier pulses, constellations, or orthogonal IFFT subcarriers.',
+    equations: [
+      { label: 'Symbol vs Bit Rate', formula: 'R_s = R_b / log2(M),   BER_BPSK/QPSK = Q(√(2·Eb/N0))' },
+      { label: 'OFDM Subcarrier Spacing', formula: 'Δf = 1 / T_u,   x[n] = IFFT{X[k]}' },
+    ],
+    keyPoints: [
+      'PWM and PPM keep pulse amplitude constant, encoding messages in pulse duration or position.',
+      'QPSK doubles spectral efficiency over BPSK at identical BER vs Eb/N0; 16-QAM packs 4 bits/symbol.',
+      'OFDM packs overlapping sinc subcarriers whose spectral peaks align with neighboring zero crossings.',
+    ],
+  },
 ];
 
 export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
@@ -361,5 +408,87 @@ export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
       samplingRate: 20000,
       duration: 0.1,
     },
+  },
+  {
+    id: 'exp_ch4_rx',
+    number: 'Experiment 09',
+    title: 'Pre-/Post-Detection SNR, Noise Figure & Link Budget',
+    moduleTarget: 'chapter4_rx',
+    objective:
+      'Compare measured post-detection SNR against theory across channel noise sweeps and close an RF link budget.',
+    instructions: [
+      'Open Ch. 4 Receiver & Link Budget and sweep channel SNR on FM vs Conventional AM.',
+      'Switch to Noise Figure and Sensitivity tabs to observe how NF and bandwidth B raise S_min.',
+      'Verify positive link margin in the Link Budget tab and observe distance sweep crossover.',
+    ],
+    parametersSummary: 'FM vs AM · NF = 4 dB · B = 200 kHz · 915 MHz @ 5 km',
+    expectedObservations: [
+      'FM achieves substantial post-detection SNR gain above ~10 dB IF SNR and drops sharply below threshold.',
+      'Doubling distance increases FSPL by 6 dB.',
+    ],
+    conclusion:
+      'Receiver noise figure, bandwidth, modulation processing gain, and path loss jointly govern link viability.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch5_sampling',
+    number: 'Experiment 10',
+    title: 'Aliasing, Uniform PCM SQNR & Jayant ADPCM',
+    moduleTarget: 'sampling_coding',
+    objective:
+      'Demonstrate Nyquist aliasing, 6.02 dB/bit PCM quantization gain, predictive DPCM/ADPCM, and DM slope overload.',
+    instructions: [
+      'Lower sampling rate fs below 2·fm to inspect aliasing in time and spectrum.',
+      'Switch to PCM tab and increase bit depth from 2 to 6 bits to verify SQNR gain.',
+      'Compare PCM, DPCM, and Jayant ADPCM at equal bit rates, then trigger slope overload in Delta Modulation.',
+    ],
+    parametersSummary: 'f_m = 100 Hz · 3-bit PCM/DPCM/ADPCM · DM Δ = 0.3 V',
+    expectedObservations: [
+      'ADPCM achieves higher SNR than fixed PCM at the same bit rate on correlated waveforms.',
+      'Delta Modulation exhibits slope overload whenever Δ·fs < 2π·fm·Am.',
+    ],
+    conclusion:
+      'Differential prediction and adaptive step-size control squeeze higher fidelity out of low-bit-rate waveform coding.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch5_digital',
+    number: 'Experiment 11',
+    title: 'Digital Constellations & Real Passband BER (BPSK to 16-QAM)',
+    moduleTarget: 'digital_mod',
+    objective:
+      'Observe constellation noise scatter, symbol-rate scaling R_s = R_b/log2(M), and measured vs theoretical BER curves.',
+    instructions: [
+      'Switch between BPSK, QPSK, and 16-QAM at Eb/N0 = 8 dB.',
+      'Observe how symbol rate drops by 2x for QPSK and 4x for 16-QAM at fixed bit rate Rb.',
+      'Compare simulated passband BER points against the closed-form Q-function curves.',
+    ],
+    parametersSummary: 'QPSK / 16-QAM · Rb = 1000 bps · 1024-bit passband burst',
+    expectedObservations: [
+      'BPSK and QPSK share identical BER vs Eb/N0 while 16-QAM requires higher Eb/N0 for the same BER.',
+    ],
+    conclusion:
+      'Higher-order QAM trades noise margin for bits-per-symbol spectral efficiency.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch5_ofdm',
+    number: 'Experiment 12',
+    title: 'OFDM Subcarrier Orthogonality, IFFT/FFT & Cyclic Prefix',
+    moduleTarget: 'ofdm_lab',
+    objective:
+      'Verify lossless IFFT/FFT roundtrip recovery, sinc subcarrier peak-to-null orthogonality, and AWGN constellation spread.',
+    instructions: [
+      'Inspect the individual orthogonal subcarriers and sinc frequency spectra.',
+      'Adjust Cyclic Prefix length N_CP and observe the [-T_CP, 0) waveform extension and overhead %.',
+      'Toggle AWGN and sweep Eb/N0 to measure recovered OFDM BER.',
+    ],
+    parametersSummary: 'N_sc = 16 QPSK · Δf = 1000 Hz · N_CP = 4 · 64 symbols',
+    expectedObservations: [
+      'Each sinc subcarrier peak sits cleanly at zeros of all neighboring subcarriers.',
+    ],
+    conclusion:
+      'IFFT/FFT processing converts high-rate serial bitstreams into parallel orthogonal narrowband subcarriers.',
+    presetConfig: {},
   },
 ];

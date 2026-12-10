@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useGlobalWaveMotion } from '../utils/waveMotion';
 
 export interface PlotTrace {
   id: string;
@@ -25,6 +26,7 @@ interface SignalPlotProps {
   yPrecision?: number;
   subtitle?: string;
   description?: string;
+  animateWave?: boolean;
 }
 
 function niceTicks(min: number, max: number, targetCount = 6): number[] {
@@ -72,11 +74,23 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
   yZeroLine = true,
   subtitle,
   description,
+  animateWave,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 720, height });
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+
+  const { globalPlaying, speed } = useGlobalWaveMotion();
+  const isWavePlot = animateWave ?? xLabel.toLowerCase().includes('time');
+  const [localPlaying, setLocalPlaying] = useState(true);
+  const scrollFracRef = useRef(0);
+
+  useEffect(() => {
+    setLocalPlaying(globalPlaying);
+  }, [globalPlaying]);
+
+  const isAnimating = isWavePlot && localPlaying;
 
   const visibleTraces = useMemo(
     () => traces.filter((t) => !hiddenIds.has(t.id) && t.x.length > 0 && t.y.length > 0),
@@ -159,8 +173,14 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
     setYRange(null);
   }, [boundsKey]);
 
-  const activeXRange: [number, number] = xRange ?? [naturalBounds.xMin, naturalBounds.xMax];
-  const activeYRange: [number, number] = yRange ?? [naturalBounds.yMin, naturalBounds.yMax];
+  const activeXRange: [number, number] = useMemo(
+    () => xRange ?? [naturalBounds.xMin, naturalBounds.xMax],
+    [xRange, naturalBounds.xMin, naturalBounds.xMax]
+  );
+  const activeYRange: [number, number] = useMemo(
+    () => yRange ?? [naturalBounds.yMin, naturalBounds.yMax],
+    [yRange, naturalBounds.yMin, naturalBounds.yMax]
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -179,217 +199,309 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
 
   const margin = { top: 18, right: 18, bottom: 42, left: 62 };
 
-  const renderToCanvas = (
-    canvas: HTMLCanvasElement,
-    w: number,
-    h: number,
-    dpr: number,
-    includeHeaderForExport = false
-  ) => {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const renderToCanvas = useCallback(
+    (
+      canvas: HTMLCanvasElement,
+      w: number,
+      h: number,
+      dpr: number,
+      includeHeaderForExport = false
+    ) => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    const topExtra = includeHeaderForExport ? 36 : 0;
-    const totalH = h + topExtra;
-    canvas.width = w * dpr;
-    canvas.height = totalH * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const topExtra = includeHeaderForExport ? 36 : 0;
+      const totalH = h + topExtra;
+      if (canvas.width !== w * dpr || canvas.height !== totalH * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = totalH * dpr;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Background
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, w, totalH);
+      // Background
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, totalH);
 
-    if (includeHeaderForExport) {
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(title, margin.left, 24);
-    }
+      if (includeHeaderForExport) {
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(title, margin.left, 24);
+      }
 
-    const plotLeft = margin.left;
-    const plotTop = margin.top + topExtra;
-    const plotWidth = Math.max(40, w - margin.left - margin.right);
-    const plotHeight = Math.max(40, h - margin.top - margin.bottom);
+      const plotLeft = margin.left;
+      const plotTop = margin.top + topExtra;
+      const plotWidth = Math.max(40, w - margin.left - margin.right);
+      const plotHeight = Math.max(40, h - margin.top - margin.bottom);
 
-    const [x0, x1] = activeXRange;
-    const [y0, y1] = activeYRange;
-    const xSpan = x1 - x0;
-    const ySpan = y1 - y0;
+      const [x0, x1] = activeXRange;
+      const [y0, y1] = activeYRange;
+      const xSpan = x1 - x0;
+      const ySpan = y1 - y0;
 
-    const mapX = (val: number) => plotLeft + ((val - x0) / xSpan) * plotWidth;
-    const mapY = (val: number) => plotTop + plotHeight - ((val - y0) / ySpan) * plotHeight;
+      const mapX = (val: number) => plotLeft + ((val - x0) / xSpan) * plotWidth;
+      const mapY = (val: number) => plotTop + plotHeight - ((val - y0) / ySpan) * plotHeight;
 
-    // Grid lines
-    const xTicks = niceTicks(x0, x1, Math.min(8, Math.floor(plotWidth / 85)));
-    const yTicks = niceTicks(y0, y1, Math.min(6, Math.floor(plotHeight / 42)));
+      // Grid lines
+      const xTicks = niceTicks(x0, x1, Math.min(8, Math.floor(plotWidth / 85)));
+      const yTicks = niceTicks(y0, y1, Math.min(6, Math.floor(plotHeight / 42)));
 
-    ctx.strokeStyle = '#F1F5F9';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (const xt of xTicks) {
-      const px = mapX(xt);
-      ctx.moveTo(px, plotTop);
-      ctx.lineTo(px, plotTop + plotHeight);
-    }
-    for (const yt of yTicks) {
-      const py = mapY(yt);
-      ctx.moveTo(plotLeft, py);
-      ctx.lineTo(plotLeft + plotWidth, py);
-    }
-    ctx.stroke();
-
-    // Zero reference line
-    if (yZeroLine && y0 < 0 && y1 > 0) {
-      const pyZero = mapY(0);
-      ctx.strokeStyle = '#CBD5E1';
+      ctx.strokeStyle = '#F1F5F9';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(plotLeft, pyZero);
-      ctx.lineTo(plotLeft + plotWidth, pyZero);
+      for (const xt of xTicks) {
+        const px = mapX(xt);
+        ctx.moveTo(px, plotTop);
+        ctx.lineTo(px, plotTop + plotHeight);
+      }
+      for (const yt of yTicks) {
+        const py = mapY(yt);
+        ctx.moveTo(plotLeft, py);
+        ctx.lineTo(plotLeft + plotWidth, py);
+      }
       ctx.stroke();
-    }
 
-    // Clip to plot area before drawing traces
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(plotLeft, plotTop, plotWidth, plotHeight);
-    ctx.clip();
-
-    for (const trace of visibleTraces) {
-      const len = Math.min(trace.x.length, trace.y.length);
-      ctx.strokeStyle = trace.color;
-      ctx.fillStyle = trace.color;
-      ctx.lineWidth = trace.lineWidth ?? 1.75;
-      ctx.setLineDash(trace.dashed ? [5, 4] : []);
-
-      if (trace.stem) {
-        const baseY = mapY(Math.max(y0, 0));
+      // Zero reference line
+      if (yZeroLine && y0 < 0 && y1 > 0) {
+        const pyZero = mapY(0);
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let i = 0; i < len; i++) {
-          const xv = trace.x[i];
-          if (xv < x0 || xv > x1) continue;
-          const px = mapX(xv);
-          const py = mapY(trace.y[i]);
-          ctx.moveTo(px, baseY);
-          ctx.lineTo(px, py);
-        }
+        ctx.moveTo(plotLeft, pyZero);
+        ctx.lineTo(plotLeft + plotWidth, pyZero);
         ctx.stroke();
+      }
 
-        // Draw dot caps when sparse enough
-        if (len <= 300) {
+      // Clip to plot area before drawing traces
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(plotLeft, plotTop, plotWidth, plotHeight);
+      ctx.clip();
+
+      const scrollFrac = isWavePlot ? scrollFracRef.current : 0;
+
+      for (const trace of visibleTraces) {
+        const len = Math.min(trace.x.length, trace.y.length);
+        ctx.strokeStyle = trace.color;
+        ctx.fillStyle = trace.color;
+        ctx.lineWidth = trace.lineWidth ?? 1.75;
+        ctx.setLineDash(trace.dashed ? [5, 4] : []);
+
+        if (trace.stem) {
+          const baseY = mapY(Math.max(y0, 0));
+          const tx0 = trace.x[0];
+          const tx1 = trace.x[len - 1];
+          const tSpan = Math.max(1e-12, tx1 - tx0);
+          const dtShift = scrollFrac * tSpan;
+
+          ctx.beginPath();
           for (let i = 0; i < len; i++) {
-            const xv = trace.x[i];
+            const rawX = trace.x[i];
+            const xv =
+              scrollFrac > 0 && len > 2
+                ? tx0 + ((((rawX - tx0 - dtShift) % tSpan) + tSpan) % tSpan)
+                : rawX;
             if (xv < x0 || xv > x1) continue;
-            ctx.beginPath();
-            ctx.arc(mapX(xv), mapY(trace.y[i]), 2.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      } else {
-        ctx.beginPath();
-        let started = false;
-        // Downsample very dense traces outside view for speed while keeping peaks
-        for (let i = 0; i < len; i++) {
-          const xv = trace.x[i];
-          const yv = trace.y[i];
-          if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
-            started = false;
-            continue;
-          }
-          const px = mapX(xv);
-          const py = mapY(yv);
-          if (!started) {
-            ctx.moveTo(px, py);
-            started = true;
-          } else {
+            const px = mapX(xv);
+            const py = mapY(trace.y[i]);
+            ctx.moveTo(px, baseY);
             ctx.lineTo(px, py);
           }
-        }
-        ctx.stroke();
+          ctx.stroke();
 
-        if (trace.showPoints) {
-          // Only draw individual sample dots when reasonably spaced
-          const visibleCount = trace.x.filter((xv) => xv >= x0 && xv <= x1).length;
-          if (visibleCount <= 220) {
+          if (len <= 300) {
             for (let i = 0; i < len; i++) {
-              const xv = trace.x[i];
+              const rawX = trace.x[i];
+              const xv =
+                scrollFrac > 0 && len > 2
+                  ? tx0 + ((((rawX - tx0 - dtShift) % tSpan) + tSpan) % tSpan)
+                  : rawX;
               if (xv < x0 || xv > x1) continue;
               ctx.beginPath();
               ctx.arc(mapX(xv), mapY(trace.y[i]), 2.5, 0, Math.PI * 2);
               ctx.fill();
             }
           }
+        } else {
+          ctx.beginPath();
+          let started = false;
+          const wrapPeriod = Math.max(1, len - 1);
+          const fShift = scrollFrac > 0 && len > 2 ? scrollFrac * wrapPeriod : 0;
+          let prevIdx = -1;
+
+          for (let i = 0; i < len; i++) {
+            const xv = trace.x[i];
+            let yv: number;
+            let srcIdx = i;
+
+            if (fShift > 0) {
+              const fIdx = (i + fShift) % wrapPeriod;
+              const i0 = Math.floor(fIdx);
+              const i1 = (i0 + 1) % len;
+              const frac = fIdx - i0;
+              const yA = trace.y[i0];
+              const yB = trace.y[i1];
+              srcIdx = i0;
+              // Avoid false interpolation jump only if endpoints differ sharply across wrap seam
+              if (i0 === len - 1 && Math.abs(yB - yA) > ySpan * 0.2) {
+                yv = yA;
+              } else {
+                yv = yA + (yB - yA) * frac;
+              }
+            } else {
+              yv = trace.y[i];
+            }
+
+            if (!Number.isFinite(xv) || !Number.isFinite(yv)) {
+              started = false;
+              prevIdx = srcIdx;
+              continue;
+            }
+
+            const px = mapX(xv);
+            const py = mapY(yv);
+            const wrapped = fShift > 0 && prevIdx > srcIdx;
+
+            if (!started || (wrapped && Math.abs(trace.y[len - 1] - trace.y[0]) > ySpan * 0.12)) {
+              ctx.moveTo(px, py);
+              started = true;
+            } else {
+              ctx.lineTo(px, py);
+            }
+            prevIdx = srcIdx;
+          }
+          ctx.stroke();
+
+          if (trace.showPoints) {
+            const visibleCount = trace.x.filter((xv) => xv >= x0 && xv <= x1).length;
+            if (visibleCount <= 220) {
+              for (let i = 0; i < len; i++) {
+                const xv = trace.x[i];
+                if (xv < x0 || xv > x1) continue;
+                let yv = trace.y[i];
+                if (fShift > 0) {
+                  const fIdx = (i + fShift) % wrapPeriod;
+                  const i0 = Math.floor(fIdx);
+                  const i1 = (i0 + 1) % len;
+                  yv = trace.y[i0] + (trace.y[i1] - trace.y[i0]) * (fIdx - i0);
+                }
+                ctx.beginPath();
+                ctx.arc(mapX(xv), mapY(yv), 2.5, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
         }
       }
-    }
 
-    ctx.setLineDash([]);
-
-    // Hover crosshair
-    if (hoverInfo && !includeHeaderForExport) {
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(hoverInfo.pixelX, plotTop);
-      ctx.lineTo(hoverInfo.pixelX, plotTop + plotHeight);
-      ctx.moveTo(plotLeft, hoverInfo.pixelY);
-      ctx.lineTo(plotLeft + plotWidth, hoverInfo.pixelY);
-      ctx.stroke();
       ctx.setLineDash([]);
-    }
 
-    ctx.restore();
-
-    // Plot border
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(plotLeft, plotTop, plotWidth, plotHeight);
-
-    // Axis ticks & labels
-    ctx.fillStyle = '#475569';
-    ctx.font = '400 11px "IBM Plex Mono", monospace';
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    for (const xt of xTicks) {
-      const px = mapX(xt);
-      if (px >= plotLeft - 4 && px <= plotLeft + plotWidth + 4) {
-        ctx.fillText(formatTick(xt, xSpan), px, plotTop + plotHeight + 6);
+      // Hover crosshair
+      if (hoverInfo && !includeHeaderForExport) {
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hoverInfo.pixelX, plotTop);
+        ctx.lineTo(hoverInfo.pixelX, plotTop + plotHeight);
+        ctx.moveTo(plotLeft, hoverInfo.pixelY);
+        ctx.lineTo(plotLeft + plotWidth, hoverInfo.pixelY);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
-    }
 
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    for (const yt of yTicks) {
-      const py = mapY(yt);
-      if (py >= plotTop - 4 && py <= plotTop + plotHeight + 4) {
-        ctx.fillText(formatTick(yt, ySpan), plotLeft - 7, py);
+      ctx.restore();
+
+      // Plot border
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(plotLeft, plotTop, plotWidth, plotHeight);
+
+      // Axis ticks & labels
+      ctx.fillStyle = '#475569';
+      ctx.font = '400 11px "IBM Plex Mono", monospace';
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (const xt of xTicks) {
+        const px = mapX(xt);
+        if (px >= plotLeft - 4 && px <= plotLeft + plotWidth + 4) {
+          ctx.fillText(formatTick(xt, xSpan), px, plotTop + plotHeight + 6);
+        }
       }
-    }
 
-    // Axis titles
-    ctx.fillStyle = '#334155';
-    ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(xLabel, plotLeft + plotWidth / 2, totalH - 4);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (const yt of yTicks) {
+        const py = mapY(yt);
+        if (py >= plotTop - 4 && py <= plotTop + plotHeight + 4) {
+          ctx.fillText(formatTick(yt, ySpan), plotLeft - 7, py);
+        }
+      }
 
-    ctx.save();
-    ctx.translate(14, plotTop + plotHeight / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(yLabel, 0, 0);
-    ctx.restore();
-  };
+      // Axis titles
+      ctx.fillStyle = '#334155';
+      ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(xLabel, plotLeft + plotWidth / 2, totalH - 4);
 
+      ctx.save();
+      ctx.translate(14, plotTop + plotHeight / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(yLabel, 0, 0);
+      ctx.restore();
+    },
+    [
+      title,
+      activeXRange,
+      activeYRange,
+      yZeroLine,
+      visibleTraces,
+      hoverInfo,
+      xLabel,
+      yLabel,
+      isWavePlot,
+      margin.bottom,
+      margin.left,
+      margin.right,
+      margin.top,
+    ]
+  );
+
+  // Immediate render on static/param updates
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderToCanvas(canvas, size.width, size.height, dpr, false);
-  });
+  }, [renderToCanvas, size.width, size.height]);
+
+  // Continuous 60fps requestAnimationFrame loop for moving time-domain waves
+  useEffect(() => {
+    if (!isAnimating) return;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const tick = (now: number) => {
+      const dtSec = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
+      const cycleDurationSec = 4.0 / Math.max(0.25, speed);
+      scrollFracRef.current = (scrollFracRef.current + dtSec / cycleDurationSec) % 1;
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        renderToCanvas(canvas, size.width, size.height, dpr, false);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isAnimating, speed, renderToCanvas, size.width, size.height]);
 
   const zoomBy = (factor: number) => {
     const [x0, x1] = activeXRange;
@@ -405,9 +517,6 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) > 0) {
-      // Zoom X axis smoothly only if user holds Shift/Ctrl OR clicks plot;
-      // Wait: normal page scroll shouldn't hijack wheel unless hovered & intentional,
-      // so let's only zoom on Ctrl/Alt+Wheel or use toolbar buttons + drag pan.
       if (!e.ctrlKey && !e.altKey) return;
       e.preventDefault();
       const rect = e.currentTarget.getBoundingClientRect();
@@ -462,20 +571,30 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
       const [y0, y1] = activeYRange;
       const dataX = x0 + ((px - margin.left) / plotWidth) * (x1 - x0);
       const dataY = y1 - ((py - margin.top) / plotHeight) * (y1 - y0);
+      const scrollFrac = isWavePlot ? scrollFracRef.current : 0;
 
       const nearest: { label: string; color: string; y: number }[] = [];
       for (const t of visibleTraces) {
+        const len = Math.min(t.x.length, t.y.length);
         let bestIdx = 0;
         let bestDist = Infinity;
-        for (let i = 0; i < t.x.length; i++) {
+        for (let i = 0; i < len; i++) {
           const d = Math.abs(t.x[i] - dataX);
           if (d < bestDist) {
             bestDist = d;
             bestIdx = i;
           }
         }
-        if (Number.isFinite(t.y[bestIdx])) {
-          nearest.push({ label: t.label, color: t.color, y: t.y[bestIdx] });
+        let yVal = t.y[bestIdx];
+        if (scrollFrac > 0 && len > 2 && !t.stem) {
+          const wrapPeriod = Math.max(1, len - 1);
+          const fIdx = (bestIdx + scrollFrac * wrapPeriod) % wrapPeriod;
+          const i0 = Math.floor(fIdx);
+          const i1 = (i0 + 1) % len;
+          yVal = t.y[i0] + (t.y[i1] - t.y[i0]) * (fIdx - i0);
+        }
+        if (Number.isFinite(yVal)) {
+          nearest.push({ label: t.label, color: t.color, y: yVal });
         }
       }
 
@@ -519,6 +638,21 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {isWavePlot && (
+            <button
+              type="button"
+              onClick={() => setLocalPlaying((p) => !p)}
+              title={localPlaying ? 'Pause wave motion' : 'Play moving wave'}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium transition-colors whitespace-nowrap ${
+                localPlaying
+                  ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                  : 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              {localPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              {localPlaying ? 'Live' : 'Paused'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => zoomBy(0.65)}

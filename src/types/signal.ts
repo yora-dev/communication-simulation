@@ -241,7 +241,12 @@ export interface GuidedExperiment {
     | 'pm_lab'
     | 'channel_lab'
     | 'system_sim'
-    | 'compare';
+    | 'compare'
+    | 'chapter4_rx'
+    | 'sampling_coding'
+    | 'pulse_mod'
+    | 'digital_mod'
+    | 'ofdm_lab';
   objective: string;
   instructions: string[];
   parametersSummary: string;

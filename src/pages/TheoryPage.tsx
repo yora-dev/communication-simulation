@@ -5,10 +5,21 @@ import type { GuidedExperiment } from '../types/signal';
 
 interface TheoryPageProps {
   onLaunchExperiment: (exp: GuidedExperiment) => void;
+  activeTab?: 'experiments' | 'theory';
+  onTabChange?: (tab: 'experiments' | 'theory') => void;
 }
 
-export const TheoryPage: React.FC<TheoryPageProps> = ({ onLaunchExperiment }) => {
-  const [tab, setTab] = useState<'experiments' | 'theory'>('experiments');
+export const TheoryPage: React.FC<TheoryPageProps> = ({
+  onLaunchExperiment,
+  activeTab,
+  onTabChange,
+}) => {
+  const [internalTab, setInternalTab] = useState<'experiments' | 'theory'>('experiments');
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: 'experiments' | 'theory') => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
 
   return (
     <div className="space-y-4">

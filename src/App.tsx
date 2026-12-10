@@ -1,45 +1,83 @@
 import { useState } from 'react';
 import {
   Activity,
+  BarChart3,
+  Binary,
   BookOpen,
+  Cpu,
   GitCompare,
+  Layers,
   LayoutDashboard,
   Menu,
+  Pause,
+  Play,
   Radio,
+  ShieldCheck,
   Sliders,
   Waves,
   Workflow,
   X,
 } from 'lucide-react';
+import { useGlobalWaveMotion } from './utils/waveMotion';
 import { AmLabPage, type AmLabPreset } from './pages/AmLabPage';
 import { ChannelLabPage } from './pages/ChannelLabPage';
+import { Chapter4Page } from './pages/Chapter4Page';
 import { ComparePage, type ComparePreset } from './pages/ComparePage';
 import { DashboardPage, type NavPageId } from './pages/DashboardPage';
+import { DigitalModPage } from './pages/DigitalModPage';
 import { FmLabPage, type FmLabPreset } from './pages/FmLabPage';
+import { OfdmPage } from './pages/OfdmPage';
 import { PmLabPage, type PmLabPreset } from './pages/PmLabPage';
+import { PulseModPage } from './pages/PulseModPage';
+import { SamplingCodingPage } from './pages/SamplingCodingPage';
 import { SignalLabPage, type SignalLabPreset } from './pages/SignalLabPage';
 import { SystemSimPage, type SystemSimPreset } from './pages/SystemSimPage';
 import { TheoryPage } from './pages/TheoryPage';
 import type { GuidedExperiment } from './types/signal';
 
-const SIDEBAR_ITEMS: {
-  id: NavPageId;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
+const SIDEBAR_GROUPS: {
+  groupLabel: string;
+  items: {
+    id: NavPageId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[];
 }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'signal_lab', label: 'Signal Processing Lab', icon: Waves },
-  { id: 'am_lab', label: 'AM Modulation', icon: Radio },
-  { id: 'fm_lab', label: 'FM Modulation', icon: Activity },
-  { id: 'pm_lab', label: 'PM Modulation', icon: Activity },
-  { id: 'channel_lab', label: 'Channel & Noise', icon: Sliders },
-  { id: 'system_sim', label: 'End-to-End System', icon: Workflow },
-  { id: 'compare', label: 'AM vs FM Compare', icon: GitCompare },
-  { id: 'theory', label: 'Theory & Experiments', icon: BookOpen },
+  {
+    groupLabel: 'Core & Analog (Ch. 1–3)',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'signal_lab', label: 'Signal Processing Lab', icon: Waves },
+      { id: 'am_lab', label: 'AM Modulation', icon: Radio },
+      { id: 'fm_lab', label: 'FM Modulation', icon: Activity },
+      { id: 'pm_lab', label: 'PM Modulation', icon: Activity },
+      { id: 'channel_lab', label: 'Channel & Noise', icon: Sliders },
+      { id: 'system_sim', label: 'End-to-End System', icon: Workflow },
+      { id: 'compare', label: 'AM vs FM Compare', icon: GitCompare },
+    ],
+  },
+  {
+    groupLabel: 'Receivers (Ch. 4)',
+    items: [{ id: 'chapter4_rx', label: 'Receiver & Link Budget', icon: ShieldCheck }],
+  },
+  {
+    groupLabel: 'Sampling & Digital (Ch. 5)',
+    items: [
+      { id: 'sampling_coding', label: 'Sampling, PCM & DM', icon: BarChart3 },
+      { id: 'pulse_mod', label: 'Pulse Mod (PAM/PWM/PPM)', icon: Cpu },
+      { id: 'digital_mod', label: 'Digital Mod (ASK–16QAM)', icon: Binary },
+      { id: 'ofdm_lab', label: 'Introductory OFDM', icon: Layers },
+    ],
+  },
+  {
+    groupLabel: 'Reference',
+    items: [{ id: 'theory', label: 'Theory & Experiments', icon: BookOpen }],
+  },
 ];
 
 export default function App() {
   const [activePage, setActivePage] = useState<NavPageId>('dashboard');
+  const [theoryTab, setTheoryTab] = useState<'experiments' | 'theory'>('experiments');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [signalPreset, setSignalPreset] = useState<SignalLabPreset | null>(null);
@@ -48,6 +86,7 @@ export default function App() {
   const [pmPreset, setPmPreset] = useState<PmLabPreset | null>(null);
   const [systemPreset, setSystemPreset] = useState<SystemSimPreset | null>(null);
   const [comparePreset, setComparePreset] = useState<ComparePreset | null>(null);
+  const { globalPlaying, speed, toggleGlobal, setSpeed } = useGlobalWaveMotion();
 
   const handleNavigate = (page: NavPageId) => {
     setActivePage(page);
@@ -99,7 +138,7 @@ export default function App() {
             onClick={() => handleNavigate('dashboard')}
             className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            ECEG-3174 CommLab
+            CommLab
           </button>
         </div>
 
@@ -120,43 +159,40 @@ export default function App() {
               activePage === 'am_lab' ? 'text-sky-700 font-semibold' : ''
             }`}
           >
-            AM Lab
+            Amplitude Mod Lab
           </button>
           <button
             type="button"
             onClick={() => handleNavigate('fm_lab')}
             className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-              activePage === 'fm_lab' ? 'text-sky-700 font-semibold' : ''
+              activePage === 'fm_lab' || activePage === 'pm_lab' ? 'text-sky-700 font-semibold' : ''
             }`}
           >
-            FM Lab
+            Angle Mod Lab
           </button>
           <button
             type="button"
-            onClick={() => handleNavigate('pm_lab')}
+            onClick={() => {
+              setTheoryTab('experiments');
+              handleNavigate('theory');
+            }}
             className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-              activePage === 'pm_lab' ? 'text-sky-700 font-semibold' : ''
-            }`}
-          >
-            PM Lab
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavigate('compare')}
-            className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-              activePage === 'compare' ? 'text-sky-700 font-semibold' : ''
-            }`}
-          >
-            AM vs FM
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNavigate('theory')}
-            className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-              activePage === 'theory' ? 'text-sky-700 font-semibold' : ''
+              activePage === 'theory' && theoryTab === 'experiments' ? 'text-sky-700 font-semibold' : ''
             }`}
           >
             Experiments
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTheoryTab('theory');
+              handleNavigate('theory');
+            }}
+            className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+              activePage === 'theory' && theoryTab === 'theory' ? 'text-sky-700 font-semibold' : ''
+            }`}
+          >
+            Theories
           </button>
         </nav>
 
@@ -175,31 +211,69 @@ export default function App() {
         {/* Sidebar */}
         <aside
           className={`${
-            mobileMenuOpen ? 'block fixed inset-y-14 left-0 z-20' : 'hidden'
-          } lg:block w-60 shrink-0 bg-white border-r border-slate-200 p-3 space-y-1`}
+            mobileMenuOpen ? 'block fixed inset-y-14 left-0 z-20 overflow-y-auto' : 'hidden'
+          } lg:block w-60 shrink-0 bg-white border-r border-slate-200 p-3 space-y-4`}
         >
-          <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Laboratory Modules
+          {SIDEBAR_GROUPS.map((group) => (
+            <div key={group.groupLabel} className="space-y-1">
+              <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 tracking-wide">
+                {group.groupLabel}
+              </div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = activePage === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap ${
+                      active
+                        ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+
+          <div className="pt-3 border-t border-slate-200 space-y-2">
+            <div className="px-2.5 text-[11px] font-semibold text-slate-400 tracking-wide">
+              Wave Motion
+            </div>
+            <button
+              type="button"
+              onClick={toggleGlobal}
+              className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                globalPlaying
+                  ? 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {globalPlaying ? <Pause className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
+              <span>{globalPlaying ? 'Pause All Waves' : 'Play All Waves'}</span>
+            </button>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md">
+              {[0.5, 1, 2].map((mult) => (
+                <button
+                  key={mult}
+                  type="button"
+                  onClick={() => setSpeed(mult)}
+                  className={`py-1 text-xs font-mono tabular-nums font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    speed === mult
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mult}×
+                </button>
+              ))}
+            </div>
           </div>
-          {SIDEBAR_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavigate(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors text-left whitespace-nowrap ${
-                  active
-                    ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900 border border-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
         </aside>
 
         {/* Main Workspace */}
@@ -212,7 +286,18 @@ export default function App() {
           {activePage === 'channel_lab' && <ChannelLabPage />}
           {activePage === 'system_sim' && <SystemSimPage preset={systemPreset} />}
           {activePage === 'compare' && <ComparePage preset={comparePreset} />}
-          {activePage === 'theory' && <TheoryPage onLaunchExperiment={handleLaunchExperiment} />}
+          {activePage === 'chapter4_rx' && <Chapter4Page />}
+          {activePage === 'sampling_coding' && <SamplingCodingPage />}
+          {activePage === 'pulse_mod' && <PulseModPage />}
+          {activePage === 'digital_mod' && <DigitalModPage />}
+          {activePage === 'ofdm_lab' && <OfdmPage />}
+          {activePage === 'theory' && (
+            <TheoryPage
+              onLaunchExperiment={handleLaunchExperiment}
+              activeTab={theoryTab}
+              onTabChange={setTheoryTab}
+            />
+          )}
         </main>
       </div>
     </div>

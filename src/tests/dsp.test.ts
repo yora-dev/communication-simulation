@@ -14,6 +14,26 @@ import { besselJ, runSingleToneFmSimulation } from '../modulation/fm';
 import { runSingleTonePmSimulation } from '../modulation/pm';
 import { validateSamplingParameters } from '../utils/validation';
 
+import {
+  analyzeReceiverNoisePerformance,
+  computeLinkBudget,
+  computeReceiverNoiseFigure,
+  computeReceiverSensitivity,
+} from '../receiver/chapter4';
+import {
+  runDeltaModulation,
+  runDpcmAdpcmComparison,
+  runPcmSimulation,
+  runSamplingSimulation,
+} from '../digital/samplingCoding';
+import { runPulseModulation } from '../digital/pulseModulation';
+import {
+  generatePrbsBits,
+  runDigitalModulation,
+  type DigitalModScheme,
+} from '../digital/digitalMod';
+import { runOfdmSimulation } from '../digital/ofdm';
+
 describe('ECEG-3174 Signal Engine & Communication Systems Tests', () => {
   // 1 & 2. 100 Hz sinusoid sampled at 2000 Hz: period, phase, peak amplitude, RMS
   it('generates a 100 Hz sinusoid at 2000 Hz with exact amplitude, RMS, period, and phase', () => {
@@ -345,3 +365,297 @@ describe('ECEG-3174 Signal Engine & Communication Systems Tests', () => {
     expect(() => validateSamplingAndDuration(2000, -1)).toThrow();
   });
 });
+
+describe('Week 2: Chapter 4 (Receiver Noise & Link Budget) and Chapter 5 (Sampling, Coding, Digital & OFDM)', () => {
+  it('Chapter 4: verifies pre-/post-detection SNR gain in FM vs AM and threshold warning', () => {
+    const fmHigh = analyzeReceiverNoisePerformance({
+      modulationType: 'fm',
+      messageAmplitude: 1.0,
+      messageFrequency: 100,
+      carrierAmplitude: 1.0,
+      carrierFrequency: 1500,
+      amModulationIndex: 0.8,
+      fmFrequencyDeviationHz: 400,
+      pmPhaseDeviationRad: 2.0,
+      channelSnrDb: 14,
+      attenuationDb: 3,
+      seed: 42,
+      samplingRate: 20000,
+      duration: 0.08,
+    });
+    const amHigh = analyzeReceiverNoisePerformance({
+      modulationType: 'am_conventional',
+      messageAmplitude: 1.0,
+      messageFrequency: 100,
+      carrierAmplitude: 1.0,
+      carrierFrequency: 1500,
+      amModulationIndex: 0.8,
+      fmFrequencyDeviationHz: 400,
+      pmPhaseDeviationRad: 2.0,
+      channelSnrDb: 14,
+      attenuationDb: 3,
+      seed: 42,
+      samplingRate: 20000,
+      duration: 0.08,
+    });
+    // Wideband FM (beta = 4) outperforms conventional AM above threshold
+    expect(fmHigh.postDetectionMeasuredSnrDb).toBeGreaterThan(amHigh.postDetectionMeasuredSnrDb + 5);
+    expect(fmHigh.postDetectionMeasuredSnrDb).toBeGreaterThan(fmHigh.preDetectionMeasuredSnrDb);
+
+    // Very low channel SNR triggers FM threshold alert
+    const fmLow = analyzeReceiverNoisePerformance({
+      modulationType: 'fm',
+      messageAmplitude: 1.0,
+      messageFrequency: 100,
+      carrierAmplitude: 1.0,
+      carrierFrequency: 1500,
+      amModulationIndex: 0.8,
+      fmFrequencyDeviationHz: 400,
+      pmPhaseDeviationRad: 2.0,
+      channelSnrDb: -6,
+      attenuationDb: 3,
+      seed: 42,
+      samplingRate: 20000,
+      duration: 0.08,
+    });
+    expect(fmLow.thresholdWarning).not.toBeNull();
+  });
+
+  it('Chapter 4: distinguishes Noise Factor F from Noise Figure NF_dB, computes kTB sensitivity and Friis link budget', () => {
+    // SNR_in = 1000 (30 dB), SNR_out = 400 (26.02 dB) -> F = 2.5, NF = 3.9794 dB
+    const nf = computeReceiverNoiseFigure({
+      mode: 'direct_powers',
+      signalInW: 1e-3,
+      noiseInW: 1e-6,
+      signalOutW: 10e-3,
+      noiseOutW: 25e-6,
+      gainDb: 10,
+      addedOutputNoiseW: 0,
+    });
+    expect(nf.valid).toBe(true);
+    expect(nf.noiseFactorF).toBeCloseTo(2.5, 4);
+    expect(nf.noiseFigureDb).toBeCloseTo(10 * Math.log10(2.5), 4);
+
+    // Rejects non-physical F < 1
+    const badNf = computeReceiverNoiseFigure({
+      mode: 'direct_powers',
+      signalInW: 1e-3,
+      noiseInW: 10e-6,
+      signalOutW: 10e-3,
+      noiseOutW: 5e-6,
+      gainDb: 10,
+      addedOutputNoiseW: 0,
+    });
+    expect(badNf.valid).toBe(false);
+
+    // Sensitivity at T = 290 K, B = 1 MHz, NF = 3 dB, SNR_min = 10 dB:
+    // kTB ~ -113.98 dBm + 3 + 10 = -100.98 dBm
+    const sens = computeReceiverSensitivity({
+      requiredSnrMinDb: 10,
+      bandwidthHz: 1e6,
+      noiseFigureDb: 3,
+      temperatureK: 290,
+    });
+    expect(sens.valid).toBe(true);
+    expect(sens.thermalNoiseDensityDbmPerHz).toBeCloseTo(-173.98, 1);
+    expect(sens.sensitivityDbm).toBeCloseTo(-100.98, 1);
+    expect(sens.sensitivityW).toBeGreaterThan(0);
+
+    // Link budget: 20 dBm + 3 dBi + 2 dBi - 2 dB - FSPL(5km, 915MHz)
+    const link = computeLinkBudget({
+      txPowerDbm: 20,
+      txAntennaGainDbi: 3,
+      rxAntennaGainDbi: 2,
+      systemLossesDb: 2,
+      distanceMeters: 5000,
+      carrierFreqHz: 915e6,
+      receiverSensitivityDbm: sens.sensitivityDbm,
+    });
+    expect(link.valid).toBe(true);
+    // FSPL at 915 MHz, 5 km ~ 105.65 dB
+    expect(link.fsplDb).toBeCloseTo(105.65, 1);
+    expect(link.receivedPowerDbm).toBeCloseTo(20 + 3 + 2 - 2 - link.fsplDb, 3);
+    expect(link.status).toBe('PASS');
+  });
+
+  it('Chapter 5A: verifies Nyquist aliasing, sinc reconstruction, PCM SQNR/levels, ADPCM, and DM slope overload', () => {
+    const nyquistOk = runSamplingSimulation({
+      waveform: 'sinusoid',
+      amplitude: 1.0,
+      frequencyHz: 100,
+      secondToneHz: 200,
+      samplingRateHz: 600,
+      durationSec: 0.05,
+    });
+    expect(nyquistOk.isAliased).toBe(false);
+    expect(nyquistOk.sincCorrelation).toBeGreaterThan(0.99);
+
+    const aliased = runSamplingSimulation({
+      waveform: 'sinusoid',
+      amplitude: 1.0,
+      frequencyHz: 180,
+      secondToneHz: 220,
+      samplingRateHz: 250, // < 360 Hz -> aliases to |180 - 250| = 70 Hz
+      durationSec: 0.05,
+    });
+    expect(aliased.isAliased).toBe(true);
+    expect(aliased.aliasedFrequencyHz).toBeCloseTo(70, 4);
+
+    // PCM 3-bit vs 6-bit
+    const pcm3 = runPcmSimulation({
+      samples: nyquistOk.sampledDiscrete.samples,
+      time: nyquistOk.sampledDiscrete.time,
+      samplingRateHz: 600,
+      bitDepth: 3,
+      vRef: 1.0,
+      quantizerType: 'mid_rise',
+    });
+    const pcm6 = runPcmSimulation({
+      samples: nyquistOk.sampledDiscrete.samples,
+      time: nyquistOk.sampledDiscrete.time,
+      samplingRateHz: 600,
+      bitDepth: 6,
+      vRef: 1.0,
+      quantizerType: 'mid_rise',
+    });
+    expect(pcm3.levels).toBe(8);
+    expect(pcm3.bitRateBps).toBe(1800);
+    expect(pcm6.levels).toBe(64);
+    expect(pcm6.measuredSqnrDb).toBeGreaterThan(pcm3.measuredSqnrDb + 15);
+
+    // DPCM / ADPCM comparison on correlated samples
+    const dense = runSamplingSimulation({
+      waveform: 'sinusoid',
+      amplitude: 1.0,
+      frequencyHz: 50,
+      secondToneHz: 100,
+      samplingRateHz: 1600,
+      durationSec: 0.05,
+    });
+    const dpcmCmp = runDpcmAdpcmComparison({
+      samples: dense.sampledDiscrete.samples,
+      time: dense.sampledDiscrete.time,
+      samplingRateHz: 1600,
+      bitDepth: 3,
+      predictorCoeff: 0.92,
+      vRef: 1.0,
+      dpcmRangeFactor: 0.4,
+    });
+    const pcmStat = dpcmCmp.summaries.find((s) => s.scheme === 'PCM')!;
+    const adpcmStat = dpcmCmp.summaries.find((s) => s.scheme === 'ADPCM')!;
+    expect(adpcmStat.snrDb).toBeGreaterThan(pcmStat.snrDb);
+
+    // Delta modulation slope overload detection
+    const dmOverload = runDeltaModulation({
+      amplitude: 1.0,
+      frequencyHz: 200,
+      samplingRateHz: 2000,
+      durationSec: 0.04,
+      stepSizeDelta: 0.2, // slope = 400 V/s < 2*pi*200*1 = 1256.6 V/s
+    });
+    expect(dmOverload.regime).toBe('SLOPE_OVERLOAD');
+
+    const dmBalanced = runDeltaModulation({
+      amplitude: 1.0,
+      frequencyHz: 100,
+      samplingRateHz: 4000,
+      durationSec: 0.04,
+      stepSizeDelta: 0.25, // slope = 1000 V/s >= 628.3 V/s
+    });
+    expect(dmBalanced.regime).toBe('BALANCED');
+  });
+
+  it('Chapter 5B: synthesizes PAM, PWM, and PPM with accurate PWM recovery', () => {
+    const pulse = runPulseModulation({
+      messageFreqHz: 50,
+      messageAmplitude: 1.0,
+      pulseRateHz: 600,
+      pulseAmplitude: 2.5,
+      baseDutyCycle: 0.45,
+      modulationDepth: 0.8,
+      pamMode: 'flat_top',
+      durationSec: 0.04,
+    });
+    expect(pulse.maxPwmWidthMs).toBeGreaterThan(pulse.minPwmWidthMs);
+    expect(pulse.pwmRecoveryCorrelation).toBeGreaterThan(0.95);
+    expect(Math.max(...pulse.ppmSignal.samples)).toBeCloseTo(2.5, 4);
+  });
+
+  it('Chapter 5C: achieves zero noiseless errors across BASK, BFSK, BPSK, QPSK, 16-QAM and accurate AWGN BER', () => {
+    const schemes: DigitalModScheme[] = ['bask', 'bfsk', 'bpsk', 'qpsk', 'qam16'];
+    const bits = generatePrbsBits(16, 99);
+
+    for (const scheme of schemes) {
+      const clean = runDigitalModulation({
+        scheme,
+        bitStream: bits,
+        berBurstLengthBits: 512,
+        bitRateBps: 1000,
+        carrierFreqHz: 2000,
+        ebN0Db: 10,
+        noiseEnabled: false,
+        seed: 42,
+      });
+      expect(clean.frameBitErrors).toBe(0);
+      expect(clean.burstBitErrors).toBe(0);
+    }
+
+    // Noisy BPSK check at Eb/N0 = 6 dB (theoretical Q(sqrt(2*3.98)) ~ 0.00239)
+    const noisyBpsk = runDigitalModulation({
+      scheme: 'bpsk',
+      bitStream: bits,
+      berBurstLengthBits: 2048,
+      bitRateBps: 1000,
+      carrierFreqHz: 2000,
+      ebN0Db: 6,
+      noiseEnabled: true,
+      seed: 42,
+    });
+    expect(noisyBpsk.measuredBer).toBeGreaterThan(0);
+    expect(noisyBpsk.measuredBer).toBeLessThan(0.02);
+    expect(noisyBpsk.symbolRateBaud).toBe(1000);
+
+    const noisyQam = runDigitalModulation({
+      scheme: 'qam16',
+      bitStream: bits,
+      berBurstLengthBits: 1024,
+      bitRateBps: 1000,
+      carrierFreqHz: 2000,
+      ebN0Db: 8,
+      noiseEnabled: true,
+      seed: 42,
+    });
+    expect(noisyQam.bitsPerSymbol).toBe(4);
+    expect(noisyQam.symbolRateBaud).toBe(250);
+  });
+
+  it('Chapter 5D: verifies lossless OFDM IFFT/FFT roundtrip with cyclic prefix and AWGN recovery', () => {
+    const ofdmClean = runOfdmSimulation({
+      numSubcarriers: 16,
+      subcarrierMod: 'qpsk',
+      subcarrierSpacingHz: 1000,
+      cyclicPrefixSamples: 4,
+      ebN0Db: 10,
+      noiseEnabled: false,
+      seed: 42,
+      numOfdmSymbols: 32,
+    });
+    expect(ofdmClean.bitErrors).toBe(0);
+    expect(ofdmClean.cpOverheadPercent).toBeCloseTo((4 / 20) * 100, 4);
+    expect(ofdmClean.paprDb).toBeGreaterThan(0);
+
+    const ofdmNoisy = runOfdmSimulation({
+      numSubcarriers: 16,
+      subcarrierMod: 'qpsk',
+      subcarrierSpacingHz: 1000,
+      cyclicPrefixSamples: 4,
+      ebN0Db: 6,
+      noiseEnabled: true,
+      seed: 42,
+      numOfdmSymbols: 64,
+    });
+    expect(ofdmNoisy.measuredBer).toBeGreaterThan(0);
+    expect(ofdmNoisy.measuredBer).toBeLessThan(0.03);
+  });
+});
+
