@@ -66,6 +66,7 @@ interface SelectControlProps<T extends string> {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
+  hint?: string;
 }
 
 export function SelectControl<T extends string>({
@@ -73,6 +74,7 @@ export function SelectControl<T extends string>({
   value,
   options,
   onChange,
+  hint,
 }: SelectControlProps<T>) {
   return (
     <div className="space-y-1">
@@ -88,6 +90,7 @@ export function SelectControl<T extends string>({
           </option>
         ))}
       </select>
+      {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
     </div>
   );
 }

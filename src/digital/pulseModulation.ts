@@ -1,10 +1,12 @@
 import { computeSingleSidedSpectrum, lowPassFilterZeroPhase } from '../dsp/fft';
 import { compareSignals } from '../dsp/measurements';
-import type { SignalData, SpectrumData } from '../types/signal';
+import type { SignalData, SpectrumData, WaveformKind } from '../types/signal';
 
 export type PamSamplingMode = 'flat_top' | 'natural';
 
 export interface PulseModParams {
+  waveform?: WaveformKind;
+  dutyCycle?: number;
   messageFreqHz: number;
   messageAmplitude: number;
   pulseRateHz: number; // fs = 1/Ts
@@ -31,8 +33,48 @@ export interface PulseModResult {
   pwmRecoveryCorrelation: number;
 }
 
+export function evaluateNormalizedWaveform(
+  waveform: WaveformKind,
+  frequencyHz: number,
+  t: number,
+  dutyCycle = 0.3
+): number {
+  const twoPiF = 2 * Math.PI * frequencyHz;
+  switch (waveform) {
+    case 'sinusoid':
+      return Math.sin(twoPiF * t);
+    case 'cosine':
+      return Math.cos(twoPiF * t);
+    case 'triangular': {
+      const s = Math.max(-1, Math.min(1, Math.sin(twoPiF * t)));
+      return (2 / Math.PI) * Math.asin(s);
+    }
+    case 'square': {
+      const rawCycles = frequencyHz * t;
+      let frac = rawCycles - Math.floor(rawCycles);
+      if (frac >= 1 - 1e-12) frac = 0;
+      return frac < 0.5 - 1e-12 ? 1 : -1;
+    }
+    case 'sawtooth': {
+      const rawCycles = frequencyHz * t;
+      let frac = rawCycles - Math.floor(rawCycles);
+      if (frac >= 1 - 1e-12) frac = 0;
+      return 2 * frac - 1;
+    }
+    case 'rectangular_pulse': {
+      const d = Math.max(0.05, Math.min(0.95, dutyCycle));
+      const rawCycles = frequencyHz * t;
+      let frac = rawCycles - Math.floor(rawCycles);
+      if (frac >= 1 - 1e-12) frac = 0;
+      return frac < d - 1e-12 ? 1 : -1;
+    }
+  }
+}
+
 export function runPulseModulation(params: PulseModParams): PulseModResult {
   const {
+    waveform = 'sinusoid',
+    dutyCycle = 0.3,
     messageFreqHz,
     messageAmplitude,
     pulseRateHz,
@@ -73,19 +115,21 @@ export function runPulseModulation(params: PulseModParams): PulseModResult {
     const t = i * dt;
     time[i] = t;
 
-    const m = messageAmplitude * Math.sin(2 * Math.PI * messageFreqHz * t);
-    msgSamples[i] = m;
+    const mInstNorm = evaluateNormalizedWaveform(waveform, messageFreqHz, t, dutyCycle);
+    msgSamples[i] = messageAmplitude * mInstNorm;
 
     const slotIdx = Math.floor(t / Ts);
     const tSlot = slotIdx * Ts;
     const fracInSlot = (t - tSlot) / Ts;
 
     // Sampled message at start of pulse period t_n = n*Ts
-    const mSampledNorm = Math.sin(2 * Math.PI * messageFreqHz * tSlot);
-    const mInstNorm = Math.sin(2 * Math.PI * messageFreqHz * t);
+    const mSampledNorm = evaluateNormalizedWaveform(waveform, messageFreqHz, tSlot, dutyCycle);
 
     // 1. PAM (unipolar shifted 1 + mu*m_norm so pulse polarity stays clear, or natural)
-    const pamFactor = pamMode === 'flat_top' ? 1 + modulationDepth * 0.75 * mSampledNorm : 1 + modulationDepth * 0.75 * mInstNorm;
+    const pamFactor =
+      pamMode === 'flat_top'
+        ? 1 + modulationDepth * 0.75 * mSampledNorm
+        : 1 + modulationDepth * 0.75 * mInstNorm;
     pamSamples[i] = fracInSlot < baseDutyCycle ? pulseAmplitude * pamFactor : 0;
 
     // 2. PWM (trailing-edge pulse width proportional to mSampledNorm)
@@ -102,13 +146,15 @@ export function runPulseModulation(params: PulseModParams): PulseModResult {
     ppmSamples[i] = fracInSlot >= posStart && fracInSlot < posStart + ppmDuty ? pulseAmplitude : 0;
   }
 
-  // Demodulate PWM via baseband low-pass filtering + DC removal + scale
-  const lpfCut = Math.min(pulseRateHz * 0.35, Math.max(messageFreqHz * 1.6, 30));
+  // Demodulate PWM via baseband low-pass filtering + carrier DC removal + scaling
+  const isSingleTone = waveform === 'sinusoid' || waveform === 'cosine';
+  const desiredCut = isSingleTone ? messageFreqHz * 1.6 : messageFreqHz * 3.5;
+  const lpfCut = Math.min(pulseRateHz * 0.42, Math.max(desiredCut, 30));
   const pwmFiltered = lowPassFilterZeroPhase(pwmSamples, fs, lpfCut);
-  const meanPwm = pwmFiltered.reduce((a, b) => a + b, 0) / n;
+  const unmodulatedDc = pulseAmplitude * baseDutyCycle;
   const expectedAmpScale = pulseAmplitude * Math.max(effectiveWidthSwing, 1e-4);
   const pwmDemodSamples = pwmFiltered.map(
-    (v) => ((v - meanPwm) / expectedAmpScale) * messageAmplitude
+    (v) => ((v - unmodulatedDc) / expectedAmpScale) * messageAmplitude
   );
 
   const message: SignalData = {
@@ -116,9 +162,9 @@ export function runPulseModulation(params: PulseModParams): PulseModResult {
     samplingRate: fs,
     time,
     signalType: 'message',
-    label: `Message m(t) (${messageFreqHz} Hz)`,
+    label: `Message m(t) (${waveform}, ${messageFreqHz} Hz)`,
     unit: 'V',
-    parameters: { messageFreqHz, messageAmplitude },
+    parameters: { waveform, messageFreqHz, messageAmplitude },
   };
   const pamSignal: SignalData = {
     samples: pamSamples,

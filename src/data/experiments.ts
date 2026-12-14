@@ -1,169 +1,543 @@
 import type { GuidedExperiment } from '../types/signal';
 
+export type TheoryChapterTag =
+  | 'Ch. 1–2 · Signals & Spectra'
+  | 'Ch. 3 · Analog Modulation'
+  | 'Ch. 4 · Receivers & Noise'
+  | 'Ch. 5 · Digital & OFDM';
+
+export interface TheoryEquation {
+  label: string;
+  formula: string;
+  note?: string;
+}
+
 export interface TheorySection {
   id: string;
+  chapterTag: TheoryChapterTag;
   title: string;
   summary: string;
-  equations: { label: string; formula: string }[];
+  intuition: string;
+  equations: TheoryEquation[];
   keyPoints: string[];
+  workedExample: {
+    problem: string;
+    solution: string;
+  };
+  commonPitfalls: string[];
+  relatedLab: {
+    label: string;
+    target: GuidedExperiment['moduleTarget'];
+  };
 }
 
 export const THEORY_SECTIONS: TheorySection[] = [
   {
     id: 'comm_chain',
-    title: '01. Communication System Architecture',
+    chapterTag: 'Ch. 1–2 · Signals & Spectra',
+    title: '01. Communication System Architecture & Channel Model',
     summary:
-      'Every analog communication link transforms a baseband message into a passband waveform suited to the physical medium, transports it across an attenuating and noisy channel, and recovers the original information at the receiver.',
+      'Every communication link converts an information-bearing baseband message m(t) into a passband waveform s(t) matched to the physical channel, propagates through attenuation and thermal noise, and reconstructs m̂(t) at the receiver.',
+    intuition:
+      'Low-frequency baseband signals (speech, music, sensor waveforms) cannot radiate efficiently from practical antennas and would interfere if broadcast simultaneously. Modulation shifts m(t) to an assigned carrier frequency fc, allowing frequency-division multiplexing (FDM) and manageable antenna dimensions (λ/4). Every real channel then scales amplitude by propagation loss G and adds zero-mean Additive White Gaussian Noise (AWGN).',
     equations: [
-      { label: 'Channel Model', formula: 'r(t) = G · s(t) + n(t),  G = 10^(-α_dB / 20)' },
-      { label: 'Signal-to-Noise Ratio', formula: 'SNR_dB = 10 · log10(P_s / P_n)' },
+      {
+        label: 'Attenuating AWGN Channel',
+        formula: 'r(t) = G · s(t) + n(t),   G = 10^(-α_dB / 20)',
+        note: 'α_dB ≥ 0 is channel attenuation in dB; n(t) ~ N(0, σ²)',
+      },
+      {
+        label: 'Signal & Noise Power',
+        formula: 'P_s = (1/N) Σ (G·s[n])²,   P_n = P_s / 10^(SNR_dB / 10)',
+        note: 'Noise variance σ² = P_n across the discrete Nyquist band [0, fs/2]',
+      },
+      {
+        label: 'Decibel & Ratio Forms',
+        formula: 'SNR_dB = 10 · log10(P_s / P_n),   G_dB = 20 · log10(V_out / V_in)',
+        note: 'Use 10·log10 for power ratios and 20·log10 for voltage/amplitude ratios',
+      },
     ],
     keyPoints: [
-      'Message Source produces a baseband signal m(t) whose energy lies at low frequencies.',
-      'Modulator shifts m(t) to a higher carrier frequency fc for efficient radiation and multiplexing.',
-      'Channel introduces propagation attenuation (loss in dB) and Additive White Gaussian Noise (AWGN).',
-      'Receiver/Demodulator extracts the baseband information using envelope, coherent, or phase-derivative detection.',
+      'A 6 dB increase in attenuation halves signal voltage (G = 0.5) and reduces signal power by 4×.',
+      'AWGN has flat two-sided power spectral density N0/2 across all frequencies; discrete simulation noise variance σ² spans [0, fs/2].',
+      'End-to-end reconstruction quality is quantified via RMSE, Pearson correlation ρ(m, m̂), and recovered baseband SNR.',
+      'Deterministic PRNG seeds let you repeat the exact noise waveform across AM, DSB-SC, SSB, FM, and PM for fair comparisons.',
     ],
+    workedExample: {
+      problem:
+        'A modulated signal with unattenuated power 0.5 W passes through a 6 dB attenuating channel with target Channel SNR = 14 dB. Find the attenuated signal power and AWGN noise variance.',
+      solution:
+        'Linear voltage gain G = 10^(-6/20) = 0.5012, so power drops by 10^(-6/10) = 0.2512: P_s = 0.5 × 0.2512 = 0.1256 W. Noise power P_n = P_s / 10^(14/10) = 0.1256 / 25.119 = 5.00 mW (σ = √0.005 = 0.0707 V).',
+    },
+    commonPitfalls: [
+      'Confusing 20·log10 (voltage gain) with 10·log10 (power ratio).',
+      'Comparing channel SNR defined over [0, fs/2] directly to post-detection output SNR without accounting for bandpass/lowpass noise filtering.',
+    ],
+    relatedLab: { label: 'Open End-to-End System', target: 'system_sim' },
   },
   {
     id: 'signals_sampling',
-    title: '02. Signals, Sampling, and Aliasing',
+    chapterTag: 'Ch. 1–2 · Signals & Spectra',
+    title: '02. Continuous vs. Discrete Signals, Waveforms & Sampling Theorem',
     summary:
-      'Continuous-time waveforms are represented in discrete-time simulation by uniform samples x[n] = x(n / fs) spaced by Ts = 1 / fs.',
+      'Continuous-time waveforms are represented digitally by uniform samples x[n] = x(n/fs) spaced by Ts = 1/fs, where exact reconstruction requires fs > 2·f_max.',
+    intuition:
+      'Sampling a continuous signal in time creates periodic copies of its baseband spectrum spaced every fs Hz. As long as fs exceeds twice the highest signal frequency f_max (the Nyquist rate), the spectral copies never overlap and an ideal lowpass filter with cutoff fs/2 recovers x(t) identically. If any harmonic exceeds fs/2, it folds back into [0, fs/2] as an indistinguishable alias.',
     equations: [
-      { label: 'Sinusoid', formula: 'x(t) = A · sin(2πft + φ) + C' },
-      { label: 'Nyquist Criterion', formula: 'fs > 2 · f_max   (f_Nyquist = fs / 2)' },
+      {
+        label: 'Sinusoidal Standard Form',
+        formula: 'x(t) = A · sin(2πft + φ) + C,   V_rms = √(C² + A²/2)',
+        note: 'Phase φ in degrees maps to radians via φ_rad = φ_deg · π / 180',
+      },
+      {
+        label: 'Harmonic Expansions',
+        formula: 'Square: (4A/π) Σ_{k odd} sin(2πkft)/k   |   Triangle: (8A/π²) Σ_{k odd} (-1)^((k-1)/2) sin(2πkft)/k²',
+        note: 'Harmonic amplitudes decay as 1/k (square/sawtooth) vs 1/k² (triangle)',
+      },
+      {
+        label: 'Nyquist Criterion & Folding',
+        formula: 'fs > 2 · f_max   ⇒   f_alias = |f - round(f / fs) · fs|',
+        note: 'f_Nyquist = fs / 2 is the maximum unaliased frequency',
+      },
     ],
     keyPoints: [
-      'Phase φ is specified in degrees in the UI and converted to radians (φ_rad = φ_deg · π / 180).',
-      'When signal frequency f >= fs / 2, higher frequencies fold back into [0, fs/2] as aliases.',
-      'RMS value of a zero-mean sinusoid of peak A is A / √2 ≈ 0.7071 A.',
+      'Non-sinusoidal waveforms (square, sawtooth, triangle, rectangular pulse) contain harmonics at integer multiples of f0—these still alias if k·f0 > fs/2.',
+      'A zero-mean sinusoid has RMS A/√2 ≈ 0.7071·A; a symmetric square wave has RMS A; a triangle/sawtooth has RMS A/√3 ≈ 0.5774·A.',
+      'Rectangular pulses of duty cycle D have sinc-envelope harmonic magnitudes peaking at DC = A·D.',
     ],
+    workedExample: {
+      problem:
+        'A 900 Hz tone is sampled at fs = 1200 Hz. What apparent frequency appears in the time waveform and FFT spectrum?',
+      solution:
+        'Here f_Nyquist = 1200/2 = 600 Hz < 900 Hz, so aliasing occurs. f_alias = |900 - round(900/1200)·1200| = |900 - 1200| = 300 Hz.',
+    },
+    commonPitfalls: [
+      'Setting fs = 2·f0 for a square or triangular wave—only the fundamental sits below Nyquist while the 3rd, 5th, and higher harmonics alias.',
+      'Forgetting that sampling right at fs = 2·f0 for a sine wave yields zero samples if phase is 0° (sin(nπ) = 0).',
+    ],
+    relatedLab: { label: 'Open Signal Processing Lab', target: 'signal_lab' },
   },
   {
     id: 'fourier_windowing',
-    title: '03. DFT/FFT, Spectral Leakage, Windowing, and Zero Padding',
+    chapterTag: 'Ch. 1–2 · Signals & Spectra',
+    title: '03. DFT/FFT, Spectral Leakage, Windowing & Zero Padding',
     summary:
-      'Finite-duration observations multiply the theoretical infinite signal by a time window w[n], convolving its spectrum with the window kernel.',
+      'Finite-duration FFT analysis multiplies an infinitely long waveform by a finite window w[n], convolving its true line spectrum with the window’s Dirichlet/taper kernel.',
+    intuition:
+      'The DFT treats an N-sample record as one period of an infinitely repeating waveform. If an exact integer number of cycles fits inside T_obs = N/fs, periodic extension is seamless and all energy lands in a single bin. When cycles are non-integer, periodic repetition introduces a jump discontinuity at the boundary, spraying energy across every bin (spectral leakage). Tapering the edges with a window smooths the discontinuity at the cost of widening the main lobe.',
     equations: [
-      { label: 'Bin Spacing & Resolution', formula: 'Δf = fs / N = 1 / T_obs' },
-      { label: 'Coherent Gain Correction', formula: 'CG = (1/N) · Σ w[n],  |X_amp[k]| = 2|X[k]| / (N · CG)' },
+      {
+        label: 'Bin Spacing & True Resolution',
+        formula: 'Δf_bin = fs / N_fft,   Δf_res = 1 / T_obs = fs / N',
+        note: 'True ability to separate two close tones depends on T_obs, NOT N_fft',
+      },
+      {
+        label: 'Coherent Gain Normalization',
+        formula: 'CG = (1/N) Σ_{n=0}^{N-1} w[n],   |X_single[k]| = 2|X[k]| / (N · CG)',
+        note: 'Interior bins (0 < k < N_fft/2) double to account for negative-frequency energy',
+      },
+      {
+        label: 'Hann vs Rectangular Sidelobes',
+        formula: 'Rect first sidelobe: -13.3 dB   |   Hann: -31.5 dB   |   Blackman: -58.1 dB',
+        note: 'Main-lobe 6 dB width widens from ~1.2 bins (Rect) to ~2.0 (Hann) and ~2.8 (Blackman)',
+      },
     ],
     keyPoints: [
-      'If an integer number of cycles fits inside T_obs, the tone aligns with an FFT bin and exhibits zero leakage.',
-      'Non-integer cycle counts cause energy to spill across adjacent bins (spectral leakage).',
-      'Hann, Hamming, and Blackman windows taper the edges to suppress sidelobes at the cost of a wider main lobe.',
-      'Zero padding interpolates extra frequency bins (smaller Δf_display = fs / N_fft) without improving true resolution 1 / T_obs.',
+      'Coherent sampling condition: (f · T_obs) ∈ ℤ ensures exact bin alignment and zero leakage.',
+      'Dividing FFT magnitude by Σ w[n] (= N·CG) preserves exact peak Volts of sinusoids regardless of window shape.',
+      'Zero-padding appends zeros after windowing to interpolate extra bins along the DTFT curve—it reduces scalloping loss but cannot resolve closer tones than 1/T_obs.',
+      'Always use dB scale (20·log10) when comparing window sidelobes; linear magnitude hides -40 dB leakage skirts.',
     ],
+    workedExample: {
+      problem:
+        'You sample a signal at fs = 2000 Hz for T_obs = 0.1 s (N = 200 samples) and apply 4× zero-padding (N_fft = 800). What is the displayed bin spacing vs. true frequency resolution?',
+      solution:
+        'Displayed bin spacing Δf_bin = 2000 / 800 = 2.5 Hz. However, because data was only observed for T_obs = 0.1 s, true Rayleigh resolution remains Δf_res = 1 / 0.1 = 10 Hz.',
+    },
+    commonPitfalls: [
+      'Believing zero-padding increases true spectral resolution (it only interpolates existing data).',
+      'Applying zero-padding BEFORE windowing, which leaves a step discontinuity at sample N and defeats the window.',
+    ],
+    relatedLab: { label: 'Open Signal Processing Lab', target: 'signal_lab' },
   },
   {
     id: 'phasors_hilbert',
-    title: '04. Phasors and the Analytic Signal',
+    chapterTag: 'Ch. 1–2 · Signals & Spectra',
+    title: '04. Rotating Phasors, Hilbert Analytic Signals & STFT Spectrograms',
     summary:
-      'A real sinusoid can be viewed as the projection of a rotating complex vector (phasor), generalized to arbitrary signals via the Hilbert transform.',
+      'Complex analytic representations separate instantaneous envelope A(t) and phase φ(t) of arbitrary waveforms, while the Short-Time Fourier Transform (STFT) tracks non-stationary spectra over time.',
+    intuition:
+      'A real cosine cos(ωt) is the sum of two counter-rotating phasors ½e^{+jωt} + ½e^{-jωt}, mixing positive and negative frequencies. Zeroing the negative-frequency bins via the Hilbert transform leaves a single counter-clockwise complex phasor z(t) = A(t)e^{jφ(t)}. Its radius |z(t)| gives the instantaneous envelope (used in AM envelope detection), and the derivative of its unwrapped angle gives instantaneous frequency (used in FM demodulation).',
     equations: [
-      { label: 'Analytic Signal', formula: 'z(t) = x(t) + j · H{x(t)} = A(t) · e^{jφ(t)}' },
-      { label: 'Envelope & Inst. Freq', formula: 'A(t) = |z(t)|,   f_i(t) = (1 / 2π) · dφ(t)/dt' },
+      {
+        label: 'Hilbert & Analytic Signal',
+        formula: 'H{cos(ωt)} = sin(ωt),   z(t) = x(t) + j·H{x(t)} = A(t)·e^{jφ(t)}',
+        note: 'Frequency response: H_hilb(f) = -j·sgn(f) (-90° for f>0, +90° for f<0)',
+      },
+      {
+        label: 'Instantaneous Envelope & Frequency',
+        formula: 'A(t) = √(x(t)² + x̂(t)²),   f_i(t) = (1 / 2π) · d[unwrap(atan2(x̂, x))] / dt',
+        note: 'Phase unwrapping removes ±π discontinuities before differentiation',
+      },
+      {
+        label: 'STFT Time-Frequency Uncertainty',
+        formula: 'X(m, k) = Σ x[n] · w[n - mH] · e^{-j2πkn/N},   Δt · Δf ≥ 1 / (4π)',
+        note: 'Longer STFT windows sharpen Δf but blur rapid time transients Δt',
+      },
     ],
     keyPoints: [
-      'H{x(t)} shifts all positive frequency components by -90° and negative frequencies by +90°.',
-      'The analytic signal eliminates negative frequencies, enabling exact instantaneous envelope and phase extraction.',
+      'Rotating phasor diagrams visualize real signals x(t) = Re{A·e^{j(2πft+φ0)}} as horizontal projections.',
+      'For multi-component signals, the Hilbert instantaneous frequency matches a single dominant tone cleanly but fluctuates when multiple carriers beat.',
+      'The STFT spectrogram reveals how audio speech formants, chirps, or frequency-hopped signals evolve in time.',
     ],
+    workedExample: {
+      problem:
+        'Find the analytic signal and instantaneous envelope of an AM carrier s(t) = 2[1 + 0.5 cos(200πt)] cos(2000πt).',
+      solution:
+        'By Bedrosian’s theorem (since 100 Hz < 1000 Hz), H{m_env(t)·cos(2000πt)} = m_env(t)·sin(2000πt). Thus z(t) = 2[1 + 0.5 cos(200πt)]·e^{j2000πt}, and |z(t)| = 2[1 + 0.5 cos(200πt)] oscillates between 1.0 V and 3.0 V.',
+    },
+    commonPitfalls: [
+      'Using atan2 directly without unwrapping phase, which creates massive ±fs/2 derivative spikes every carrier cycle.',
+      'Expecting one STFT window size to give simultaneous millisecond time precision and 1 Hz frequency precision.',
+    ],
+    relatedLab: { label: 'Open Signal Processing Lab', target: 'signal_lab' },
   },
   {
     id: 'am_theory',
-    title: '05. Amplitude Modulation (AM, DSB-SC, SSB)',
+    chapterTag: 'Ch. 3 · Analog Modulation',
+    title: '05. Linear Amplitude Modulation: Conventional AM, DSB-SC, SSB & VSB',
     summary:
-      'Amplitude modulation varies the instantaneous carrier amplitude linearly with the baseband message.',
+      'Linear modulation translates the message spectrum to ±fc while preserving amplitude linearity, trading carrier power efficiency and RF bandwidth against receiver synchronization complexity.',
+    intuition:
+      'Multiplying m(t) by cos(2πfct) (DSB-SC) shifts the message symmetrically to fc ± fm with 100% power efficiency, but requires an exact phase- and frequency-locked local oscillator at the receiver. Adding a large DC carrier A_c creates Conventional AM so the envelope never crosses zero (μ ≤ 1), allowing cheap envelope detection at the cost of wasting ≥ 67% of transmitted power in the unmodulated carrier. SSB removes one redundant sideband to halve RF bandwidth, while VSB passes one full sideband plus a small vestige to avoid sharp brickwall filter phase distortion on DC-rich signals like video.',
     equations: [
-      { label: 'Conventional AM', formula: 's(t) = Ac[1 + μ cos(2πfmt)] cos(2πfct)' },
-      { label: 'Measured Mod Index', formula: 'μ = (A_max - A_min) / (A_max + A_min)' },
-      { label: 'Power & Efficiency', formula: 'Pt = Pc(1 + μ²/2),   η = (μ²/2) / (1 + μ²/2)' },
+      {
+        label: 'Conventional AM & Efficiency',
+        formula: 's(t) = Ac[1 + μ·m_n(t)]cos(2πfct),   Pt = Pc(1 + μ²P_mn),   η = (μ²/2) / (1 + μ²/2)',
+        note: 'Single-tone max efficiency at μ = 1 is η = 33.3%; μ > 1 causes envelope distortion',
+      },
+      {
+        label: 'DSB-SC & SSB (Hilbert)',
+        formula: 'DSB-SC: Ac·m(t)cos(ωct)   |   SSB(±): Ac[m(t)cos(ωct) ∓ m̂(t)sin(ωct)]',
+        note: 'Minus yields USB (fc + fm); Plus yields LSB (fc - fm); RF bandwidth B_SSB = W',
+      },
+      {
+        label: 'Coherent Phase/Freq Error Effect',
+        formula: 'y_demod(t) ∝ m(t) · cos(2π·Δf·t + Δφ)   [DSB-SC]',
+        note: 'At Δφ = 90°, recovered DSB-SC output vanishes completely (quadrature null)',
+      },
     ],
     keyPoints: [
-      'For μ ≤ 1, the envelope matches 1 + μ m(t) and simple envelope detection recovers the message cleanly.',
-      'For μ > 1 (overmodulation), phase reversals occur at zero crossings, causing severe envelope distortion.',
-      'DSB-SC suppresses the carrier (η → 100% power in sidebands) but requires a phase-synchronized coherent detector.',
-      'SSB transmits only USB or LSB, halving transmission bandwidth from 2fm to fm.',
+      'Conventional AM can be generated by direct multiplication or a nonlinear switching/chopper modulator + BPF.',
+      'Envelope detection uses either ideal analytic |z(t)| or physical Diode + RC decay (requires 1/fc ≪ RC ≪ 1/W to prevent diagonal clipping).',
+      'SSB can be synthesized via Sharp Bandpass Filtering or Weaver/Hartley Phase-Shift Quadrature cancellation.',
+      'VSB is standard for analog television because sharp SSB filters distort low-frequency video sync pulses.',
     ],
+    workedExample: {
+      problem:
+        'A conventional AM transmitter radiates P_c = 100 W unmodulated carrier. With a single-tone modulation index μ = 0.8, find total transmitted power, sideband power, and modulation efficiency.',
+      solution:
+        'P_t = P_c(1 + μ²/2) = 100(1 + 0.64/2) = 132 W. Both sidebands together carry P_SB = 32 W (16 W each in USB and LSB). Efficiency η = 32 / 132 = 24.24%.',
+    },
+    commonPitfalls: [
+      'Attempting envelope detection on DSB-SC or SSB, which outputs |m(t)| (frequency-doubled rectified distortion) instead of m(t).',
+      'Setting Diode+RC time constant τ = RC too large (causes diagonal clipping on falling slopes) or too small (causes high carrier ripple).',
+    ],
+    relatedLab: { label: 'Open AM Modulation Lab', target: 'am_lab' },
   },
   {
     id: 'fm_theory',
-    title: '06. Frequency Modulation, Bessel Sidebands, and Carson’s Rule',
+    chapterTag: 'Ch. 3 · Analog Modulation',
+    title: '06. Frequency Modulation (FM): Bessel Sidebands, Carson’s Rule & Detectors',
     summary:
-      'Frequency modulation keeps carrier amplitude constant while varying instantaneous frequency proportionally to the message.',
+      'Frequency modulation embeds m(t) inside the integral of instantaneous frequency deviation, producing a constant-envelope signal whose bandwidth expands nonlinearly to suppress channel noise.',
+    intuition:
+      'Unlike AM where noise adds directly onto signal amplitude, FM varies zero-crossing timing while holding carrier amplitude A_c constant. Amplitude fluctuations from fading or nonlinear power amplifiers can be sliced off by a hard limiter before demodulation without harming the message. Expanding cos(ω_c t + β sin ω_m t) reveals an infinite series of sidebands weighted by Bessel functions J_n(β), which decay rapidly beyond Carson’s bandwidth.',
     equations: [
-      { label: 'Single-Tone FM', formula: 's(t) = Ac cos[2πfct + β sin(2πfmt)],   β = Δf / fm' },
-      { label: 'Bessel Expansion', formula: 's(t) = Ac Σ_{n=-∞}^{∞} J_n(β) cos[2π(fc + n·fm)t]' },
-      { label: 'Carson’s Rule', formula: 'B_T ≈ 2(Δf + fm) = 2fm(β + 1)' },
+      {
+        label: 'Time-Domain FM & Index β',
+        formula: 's(t) = Ac cos[2πfct + 2πkf ∫₀ᵗ m(τ)dτ],   β = Δf / fm',
+        note: 'Peak frequency deviation Δf = kf · max|m(t)|; NBFM for β ≪ 1, WBFM for β > 1',
+      },
+      {
+        label: 'Bessel Series Expansion',
+        formula: 's(t) = Ac Σ_{n=-∞}^{∞} J_n(β) cos[2π(fc + n·fm)t],   Σ J_n²(β) = 1',
+        note: 'Carrier component J_0(β) = 0 at β ≈ 2.405, 5.520, 8.654 (carrier null points)',
+      },
+      {
+        label: 'Carson’s Bandwidth Rule',
+        formula: 'B_T ≈ 2(Δf + W) = 2W(β + 1)',
+        note: 'Captures ≥ 98% of total FM signal power; W is message bandwidth',
+      },
     ],
     keyPoints: [
-      'FM has a constant envelope A_c, making it resilient to amplitude nonlinearities and enabling limiter stages.',
-      'The spectrum contains discrete sidebands at fc ± n·fm weighted by Bessel functions J_n(β).',
-      'Wideband FM (larger β) trades extra RF bandwidth for superior post-detection SNR above threshold.',
+      'Direct VCO FM varies oscillator frequency linearly with m(t); Indirect Armstrong FM generates narrowband NBFM at low β and passes through frequency multipliers ×N.',
+      'Three equivalent demodulators exist: Analytic Frequency Discriminator (dφ/dt), Delay/Quadrature Product Detector, and Phase-Locked Loop (PLL) tracking.',
+      'Total RF power Pc = Ac²/2 stays invariant regardless of β—modulation redistributes carrier power into sidebands.',
     ],
+    workedExample: {
+      problem:
+        'An FM broadcast signal has peak frequency deviation Δf = 75 kHz and maximum audio frequency W = 15 kHz. Compute deviation ratio β (D) and Carson’s bandwidth.',
+      solution:
+        'Deviation ratio D = Δf / W = 75 / 15 = 5.0. Carson’s Rule gives B_T ≈ 2(75 + 15) = 180 kHz (which fits standard 200 kHz FM channel spacing with a 20 kHz guard band).',
+    },
+    commonPitfalls: [
+      'Assuming FM spectrum bandwidth is simply 2·Δf (must add 2·W for message sidebands, especially when β < 1 where B_T ≈ 2W).',
+      'Running Armstrong NBFM with large initial phase deviation φ_nb without ×N multiplication, which introduces arctan compression distortion.',
+    ],
+    relatedLab: { label: 'Open FM Modulation Lab', target: 'fm_lab' },
   },
   {
     id: 'pm_theory',
-    title: '07. Phase Modulation (PM) & Angle Modulation Relationship',
+    chapterTag: 'Ch. 3 · Analog Modulation',
+    title: '07. Phase Modulation (PM) & Angle Modulation Duality',
     summary:
-      'Phase modulation varies the instantaneous carrier phase linearly with the baseband message while keeping carrier amplitude constant.',
+      'Phase modulation varies instantaneous carrier phase directly with m(t), making instantaneous frequency proportional to dm(t)/dt and linking PM and FM via pure differentiation/integration.',
+    intuition:
+      'PM and FM are both constant-envelope angle modulation. If you pass m(t) through a differentiator before an FM modulator, you get PM; if you integrate m(t) before a PM modulator, you get FM. Because PM phase deviation Δθ = kp·Am does not depend on message frequency fm, increasing fm leaves the number of Bessel sidebands unchanged while stretching their spacing proportionally.',
     equations: [
-      { label: 'PM Signal', formula: 's(t) = Ac cos[2πfct + kp · m(t)],   Δθ = kp · Am' },
-      { label: 'Equivalent Deviation', formula: 'Δf_eq = Δθ · fm,   B_T ≈ 2(Δθ + 1)fm' },
+      {
+        label: 'PM Signal & Phase Deviation',
+        formula: 's(t) = Ac cos[2πfct + kp · m(t)],   Δθ = kp · max|m(t)| (rad)',
+        note: 'Constant envelope |z(t)| = Ac; zero-lag proportionality Δφ(t) ∝ m(t)',
+      },
+      {
+        label: 'Instantaneous Frequency & Carson BW',
+        formula: 'f_i(t) = fc + (kp / 2π) · dm/dt,   Δf_eq = Δθ · fm,   B_T ≈ 2(Δθ + 1)fm',
+        note: 'Doubling fm doubles equivalent frequency deviation Δf_eq and doubles B_T',
+      },
+      {
+        label: 'Direct Phase vs Discriminator+Integrator',
+        formula: 'm̂(t) = [unwrap(φ(t)) - 2πfct] / kp  =  (1/kp) ∫ 2π(f_i(t) - fc) dt',
+        note: 'PM demodulates via direct unwrapped phase extraction or integrated FM discriminator output',
+      },
     ],
     keyPoints: [
-      'Instantaneous phase deviation Δφ(t) = kp m(t) tracks the message directly without integration.',
-      'Instantaneous frequency fi(t) = fc + (kp / 2π) dm/dt responds to the time derivative of m(t).',
-      'Unlike FM, peak phase deviation Δθ is independent of fm, so Carson bandwidth scales linearly with fm.',
+      'For a single cosine tone m(t) = cos(2πfmt), PM shifts instantaneous frequency by -Δθ·fm·sin(2πfmt) (90° derivative phase lead).',
+      'Sharp steps in a square or pulse message produce huge dm/dt spikes in instantaneous frequency f_i(t), widening PM sidebands.',
+      'PM is the direct analog precursor to digital PSK (BPSK, QPSK, 8-PSK) where discrete symbols map to discrete phase states.',
     ],
+    workedExample: {
+      problem:
+        'A PM modulator with Δθ = 2.4 rad modulates a 100 Hz sinusoid, then the tone increases to 300 Hz. How do β_PM and Carson’s bandwidth change?',
+      solution:
+        'Unlike FM, the modulation index Δθ stays fixed at 2.4 rad (so J_0(2.4) ≈ 0 remains nulled). At 100 Hz, Δf_eq = 2.4×100 = 240 Hz and B_T = 2(240+100) = 680 Hz. At 300 Hz, Δf_eq = 720 Hz and B_T = 2(720+300) = 2040 Hz.',
+    },
+    commonPitfalls: [
+      'Forgetting that PM modulation index Δθ is independent of fm (for a tone), whereas FM modulation index β = Δf/fm decreases inversely with fm.',
+      'Misreading 2.4 rad vs 2.4°—phase deviation Δθ in Bessel expansions is always in radians.',
+    ],
+    relatedLab: { label: 'Open PM Modulation Lab', target: 'pm_lab' },
   },
   {
-    id: 'rx_noise_link',
-    title: '08. Receiver Noise Figure, Sensitivity & Friis Link Budget (Ch. 4)',
+    id: 'superhet_rx',
+    chapterTag: 'Ch. 4 · Receivers & Noise',
+    title: '08. Superheterodyne Receivers, LO Injection & Image Rejection',
     summary:
-      'Receiver sensitivity limits how weak a signal can be reliably demodulated in the presence of thermal noise kTB and internal receiver noise.',
+      'Superheterodyne receivers translate any tuned RF carrier fc to a fixed Intermediate Frequency f_IF where sharp, high-Q channel filtering and high-gain amplification happen identically for all stations.',
+    intuition:
+      'Building a tunable, brickwall RF filter that maintains constant 10 kHz bandwidth across 530 kHz to 1700 kHz (or VHF/UHF) is physically impractical. Instead, the superheterodyne mixes the incoming signal with a tunable Local Oscillator (LO) so |f_RF - f_LO| always equals a fixed f_IF. However, multiplication produces sum and difference beats from BOTH f_c and an unwanted mirror image f_im = f_c ± 2·f_IF on the opposite side of f_LO—so an RF preselector filter before the mixer must attenuate f_im before downconversion.',
     equations: [
-      { label: 'Noise Factor & Figure', formula: 'F = SNR_in / SNR_out ≥ 1,   NF_dB = 10·log10(F)' },
-      { label: 'Thermal Sensitivity', formula: 'S_min = k·T·B·F·SNR_min,   k = 1.380649e-23 J/K' },
-      { label: 'Friis Link Budget', formula: 'P_rx(dBm) = P_tx + G_tx + G_rx - L_sys - 20·log10(4πdf/c)' },
+      {
+        label: 'High-Side vs Low-Side LO Tuning',
+        formula: 'High-Side: f_LO = fc + f_IF,  f_im = fc + 2·f_IF   |   Low-Side: f_LO = fc - f_IF,  f_im = fc - 2·f_IF',
+        note: 'High-side injection requires a smaller LO tuning ratio (f_LO,max / f_LO,min)',
+      },
+      {
+        label: 'RF Preselector Image Rejection (Q-Stage)',
+        formula: 'IRR_dB = 10 · log10(1 + Q² · ρ²),   ρ = (f_im / fc) - (fc / f_im)',
+        note: 'Higher preselector Q and larger f_IF increase image rejection ratio IRR',
+      },
+      {
+        label: 'Mixer & IF Filtering Chain',
+        formula: 'v_mix(t) = r_RF(t) · 2 cos(2π·f_LO·t)  →  BPF_IF(f_IF ± B_IF/2)  →  Demod',
+        note: 'All stations share the identical fixed IF bandpass filter and demodulator stage',
+      },
     ],
     keyPoints: [
-      'Noise Factor F is linear and dimensionless, while Noise Figure NF is expressed in dB.',
-      'Wideband FM improves post-detection SNR as (3/2)·β²·γ above the ~10 dB pre-detection threshold.',
-      'Friis Free-Space Path Loss assumes unobstructed far-field line-of-sight propagation (d ≫ λ).',
+      'Once an interfering signal at f_im passes through the mixer, it lands directly on top of f_IF and CANNOT be separated by the IF filter.',
+      'Increasing f_IF pushes f_im farther from fc (boosting preselector IRR) at the expense of harder adjacent-channel IF selectivity.',
+      'Dual-conversion receivers use a high first IF (for image rejection) followed by a low second IF (for sharp channel selectivity).',
     ],
+    workedExample: {
+      problem:
+        'An AM broadcast superheterodyne tuned to fc = 1000 kHz uses standard f_IF = 455 kHz with high-side LO injection and an RF preselector of Q = 50. Find f_LO, f_im, and Image Rejection Ratio.',
+      solution:
+        'f_LO = 1000 + 455 = 1455 kHz. Image frequency f_im = 1000 + 2(455) = 1910 kHz. Fractional detuning ρ = 1910/1000 - 1000/1910 = 1.3864. IRR_dB = 10·log10(1 + 50² × 1.3864²) = 36.8 dB.',
+    },
+    commonPitfalls: [
+      'Computing f_im = fc + f_IF instead of fc + 2·f_IF (forgetting the image is spaced f_IF on the OTHER side of f_LO).',
+      'Trying to reject the image frequency using the narrow IF filter after mixing—it is already too late once mixed.',
+    ],
+    relatedLab: { label: 'Open Superheterodyne Rx', target: 'superhet_lab' },
+  },
+  {
+    id: 'rx_snr_preemphasis',
+    chapterTag: 'Ch. 4 · Receivers & Noise',
+    title: '09. Analog Receiver Noise, FM Threshold & Pre/De-Emphasis',
+    summary:
+      'Post-detection baseband SNR depends on modulation processing gain above threshold, while FM Pre-Emphasis/De-Emphasis suppresses the parabolic f² discriminator noise spectrum.',
+    intuition:
+      'Using the baseband benchmark γ = S_i / (N_0·W), coherent DSB-SC and SSB achieve SNR_o = γ (no threshold). Conventional AM envelope detection suffers carrier power penalty μ²/(2 + μ²) and degrades below ~10 dB IF SNR. Wideband FM achieves huge gain (3/2)·β²·γ because its demodulator differentiates phase, turning flat RF noise into a parabolic f² PSD that concentrates noise power at high audio frequencies. Boosting highs before modulation (Pre-Emphasis) and cutting them after demodulation (De-Emphasis) leaves the message untouched while flattening the upper noise spectrum.',
+    equations: [
+      {
+        label: 'AM / DSB / SSB / PM Output SNR',
+        formula: 'DSB/SSB: SNR_o = γ   |   AM: [μ²/(2+μ²)]·γ   |   PM: (1/2)·Δθ²·γ',
+        note: 'Benchmark γ = S_i / (N_0·W) compares all schemes at equal received signal power and noise density',
+      },
+      {
+        label: 'Wideband FM & Threshold',
+        formula: 'SNR_o,FM = (3/2)·β²·γ = 3β²(β+1)·SNR_IF   (for SNR_IF ≳ 10 dB)',
+        note: 'Below ~10 dB IF SNR, Rayleigh noise spikes cause 2π phase clicks and steep SNR collapse',
+      },
+      {
+        label: 'FM Pre/De-Emphasis Filters & Gain',
+        formula: 'H_pre(f) = 1 + j(f/f1),   H_de(f) = 1/(1 + j(f/f1)),   I_de = (W/f1)³ / [3(W/f1 - atan(W/f1))]',
+        note: 'Standard broadcast τ = 75 μs (USA, f1 ≈ 2.12 kHz) or τ = 50 μs (EU, f1 ≈ 3.18 kHz)',
+      },
+    ],
+    keyPoints: [
+      'At equal SNR_IF, DSB-SC has 3 dB higher output SNR than IF (SNR_o = 2·SNR_IF) because coherent quadrature noise is rejected.',
+      'Pre-emphasis only boosts frequencies above f1 = 1/(2πτ); because speech/music energy falls off at high frequencies, average deviation stays bounded.',
+      'For a continuous high-frequency test tone, strong pre-emphasis (fm ≫ f1) increases peak deviation by √(1 + (fm/f1)²), widening Carson bandwidth and lowering SNR_IF toward threshold if channel SNR is tight.',
+    ],
+    workedExample: {
+      problem:
+        'An FM audio link has message bandwidth W = 1200 Hz and breakpoint f1 = 250 Hz (W/f1 = 4.8). Calculate the theoretical SNR improvement provided by Pre-Emphasis / De-Emphasis.',
+      solution:
+        'Let x = W/f1 = 4.8. Then x - atan(x) = 4.8 - 1.3654 = 3.4346 rad. Linear gain I_de = 4.8³ / (3 × 3.4346) = 110.592 / 10.3038 = 10.733, which equals 10·log10(10.733) = +10.31 dB.',
+    },
+    commonPitfalls: [
+      'Applying pre-emphasis WITHOUT de-emphasis (or vice versa), which tilts the audio frequency response instead of keeping H_pre·H_de = 1.',
+      'Applying the high-SNR FM formula (3/2)·β²·γ when SNR_IF < 10 dB, ignoring FM threshold click collapse.',
+    ],
+    relatedLab: { label: 'Open Ch. 4 Receiver & Link Budget', target: 'chapter4_rx' },
+  },
+  {
+    id: 'nf_friis_link_budget',
+    chapterTag: 'Ch. 4 · Receivers & Noise',
+    title: '10. Noise Figure, Cascaded Friis Formula, Sensitivity & RF Link Budget',
+    summary:
+      'Noise figure quantifies internal receiver SNR degradation, Friis’s formula governs front-end LNA design, and the RF link budget determines maximum range and fade margin.',
+    intuition:
+      'Every amplifier adds thermal noise on top of amplifying incoming signal + noise. Because stage 1 (the Low-Noise Amplifier, LNA) amplifies both the signal and input thermal noise by G1 before stage 2 even sees them, the noise contributions of downstream mixers and IF amplifiers are divided by G1. That is why placing a low-NF, high-gain LNA right at the antenna dominates the total receiver Noise Figure and sets the minimum detectable signal S_min.',
+    equations: [
+      {
+        label: 'Noise Factor & Thermal Noise Floor',
+        formula: 'F = SNR_in / SNR_out = 1 + N_added / (G · N_in),   N_th(dBm) = -174 + 10·log10(B_Hz)',
+        note: '-174 dBm/Hz holds at standard room temperature T0 = 290 K (kT0 = 4.004×10⁻²¹ W/Hz)',
+      },
+      {
+        label: 'Cascaded Friis Noise Formula',
+        formula: 'F_total = F1 + (F2 - 1)/G1 + (F3 - 1)/(G1·G2) + …',
+        note: 'ALL F_i and G_i in Friis MUST be linear power ratios (never dB values!)',
+      },
+      {
+        label: 'Sensitivity & Friis Link Budget',
+        formula: 'S_min(dBm) = -174 + 10·log10(B) + NF + SNR_min   |   FSPL = 20·log10(4πdf/c)',
+        note: 'Link Margin = P_rx - (S_min + Fade Margin); doubling distance or frequency adds +6 dB FSPL',
+      },
+    ],
+    keyPoints: [
+      'A passive lossy cable or attenuator with loss L_dB placed BEFORE the LNA has F = L and adds L_dB directly to NF_total.',
+      'Receiver sensitivity improves (S_min becomes more negative) when IF bandwidth B shrinks or required SNR_min decreases.',
+      'Positive Link Margin (> 0 dB) means received power exceeds sensitivity plus fade margin.',
+    ],
+    workedExample: {
+      problem:
+        'A 3-stage front-end has LNA (G1 = 20 dB, NF1 = 1 dB), Mixer (G2 = 10 dB, NF2 = 6 dB), and IF Amp (G3 = 10 dB, NF3 = 10 dB). Find F_total and NF_total, plus S_min for B = 200 kHz and SNR_min = 12 dB.',
+      solution:
+        'Convert to linear: G1 = 100, F1 = 1.2589; G2 = 10, F2 = 3.9811; F3 = 10. F_total = 1.2589 + (3.9811 - 1)/100 + (10 - 1)/(100×10) = 1.2589 + 0.0298 + 0.0090 = 1.2977 → NF_total = 1.13 dB. Sensitivity S_min = -174 + 10·log10(2e5) + 1.13 + 12 = -174 + 53.01 + 1.13 + 12 = -107.86 dBm.',
+    },
+    commonPitfalls: [
+      'Plugging dB gains or dB noise figures directly into Friis’s equation instead of converting to linear ratios 10^(dB/10).',
+      'Forgetting that a passive loss (e.g., -6 dB mixer conversion loss) has linear gain G = 0.25, which MULTIPLIES the next stage’s noise factor by 4×!',
+    ],
+    relatedLab: { label: 'Open Ch. 4 Receiver & Link Budget', target: 'chapter4_rx' },
   },
   {
     id: 'sampling_pcm_coding',
-    title: '09. Sampling, Quantization, PCM, DPCM/ADPCM & Delta Modulation (Ch. 5)',
+    chapterTag: 'Ch. 5 · Digital & OFDM',
+    title: '11. Quantization, Uniform PCM, DPCM/ADPCM & Delta Modulation',
     summary:
-      'Analog-to-digital waveform coding converts continuous signals into discrete binary streams via sampling, quantization, and differential prediction.',
+      'Waveform coding digitizes sampled amplitudes into finite bit streams, balancing bit rate R_b = n·fs against quantization error, prediction gain, and slope overload.',
+    intuition:
+      'Uniform PCM quantizes each sample independently to L = 2^n levels: each extra bit halves the step size Δ, cutting quantization noise power by 4× (+6.02 dB SQNR per bit). Because smooth audio/sensor signals change slowly between samples, DPCM quantizes only the prediction residual d[n] = x[n] - αx̂[n] for higher SNR at the same bit rate. Jayant ADPCM adapts Δ[n] dynamically (expanding on outer codes, shrinking on inner codes), while 1-bit Delta Modulation trades high oversampling for a single comparator.',
     equations: [
-      { label: 'Uniform PCM SQNR', formula: 'SQNR_dB ≈ 6.02·n + 1.76  (full-scale sinusoid)' },
-      { label: 'DPCM Predictor', formula: 'x̂[n] = α·x̃[n-1],   d[n] = x[n] - x̂[n]' },
-      { label: 'DM Slope Limit', formula: 'Δ·f_s ≥ 2π·f_m·A_m  (avoids slope overload)' },
+      {
+        label: 'Uniform PCM SQNR & Bit Rate',
+        formula: 'Δ = 2·X_max / 2ⁿ,   SQNR_dB ≈ 6.02·n + 1.76 + 10·log10(P_x / P_full),   R_b = n · fs',
+        note: 'Peak 6.02n + 1.76 dB applies to a full-scale sinusoid; lower amplitudes suffer loading penalty',
+      },
+      {
+        label: 'Closed-Loop DPCM & Jayant ADPCM',
+        formula: 'x̂[n] = α·x̃[n-1],   d[n] = x[n] - x̂[n],   Δ[n+1] = M(|code|) · Δ[n]',
+        note: 'Using decoded x̃[n-1] in the encoder predictor prevents cumulative quantization drift',
+      },
+      {
+        label: 'Delta Modulation Slope Constraint',
+        formula: 'Δ · fs ≥ max|dx/dt| = 2π · fm · Am   (to prevent slope overload)',
+        note: 'Too-small Δ causes slope overload on steep edges; too-large Δ causes granular staircase noise',
+      },
     ],
     keyPoints: [
-      'Sinc interpolation recovers bandlimited signals without error whenever fs ≥ 2·f_max.',
-      'ADPCM adapts the quantizer step size Δ[n] backward via Jayant multipliers to track fast and quiet segments.',
-      '1-bit Delta Modulation trades high oversampling rate for simple comparator hardware.',
+      'Signal-to-Quantization-Noise Ratio increases ~6.02 dB for every bit added in uniform PCM.',
+      'DPCM/ADPCM requires strong sample-to-sample correlation (fs ≫ 2·fm); on uncorrelated white noise, prediction cannot help.',
+      'In DM, increasing Δ reduces slope overload on fast slopes but increases idle granular noise on flat regions.',
     ],
+    workedExample: {
+      problem:
+        'A 1 kHz sinusoid of peak 2 V is digitized with 6-bit full-scale uniform PCM at fs = 16 kHz. Compute step size Δ, bit rate, and theoretical SQNR. What minimum step size avoids DM slope overload at fs = 32 kHz?',
+      solution:
+        'L = 2⁶ = 64 levels, Δ = (2 × 2 V)/64 = 0.0625 V. Bit rate R_b = 6 × 16,000 = 96 kbps. Full-scale SQNR = 6.02(6) + 1.76 = 37.88 dB. For DM at fs = 32 kHz: Δ_min = (2π × 1000 × 2) / 32000 = 0.393 V/step.',
+    },
+    commonPitfalls: [
+      'Expecting 6.02n + 1.76 dB when the input peak is smaller than full-scale X_max (under-loading reduces SQNR by 20·log10(A/X_max)).',
+      'Predicting off raw x[n-1] instead of quantized x̃[n-1] inside DPCM—real encoders run a local decoder loop so Tx and Rx predictors stay identical.',
+    ],
+    relatedLab: { label: 'Open Sampling, PCM & DM', target: 'sampling_coding' },
   },
   {
     id: 'digital_ofdm',
-    title: '10. Pulse Modulation, Bandpass Digital Modulation & OFDM (Ch. 5)',
+    chapterTag: 'Ch. 5 · Digital & OFDM',
+    title: '12. Pulse Modulation (PAM/PWM/PPM), Digital Constellations & OFDM',
     summary:
-      'Pulse and digital modulation encode analog samples or discrete bits onto carrier pulses, constellations, or orthogonal IFFT subcarriers.',
+      'Analog pulse schemes encode samples into pulse width or timing, digital bandpass schemes map bit groups to I/Q constellations, and OFDM divides wideband streams into orthogonal IFFT/FFT subcarriers.',
+    intuition:
+      'Instead of sending one bit per pulse (BPSK), M-ary modulation groups k = log2(M) bits into a single complex symbol s_I + j·s_Q, shrinking symbol rate by k× and saving bandwidth—at the cost of closer constellation points and higher required Eb/N0. In multipath or high-rate channels, OFDM eliminates inter-symbol interference (ISI) by transforming N_sc parallel QAM/PSK symbols into the time domain via an IFFT and prepending a Cyclic Prefix (CP) longer than channel delay spread.',
     equations: [
-      { label: 'Symbol vs Bit Rate', formula: 'R_s = R_b / log2(M),   BER_BPSK/QPSK = Q(√(2·Eb/N0))' },
-      { label: 'OFDM Subcarrier Spacing', formula: 'Δf = 1 / T_u,   x[n] = IFFT{X[k]}' },
+      {
+        label: 'M-ary Symbol Rate & Passband Waveform',
+        formula: 'R_s = R_b / log2(M),   s(t) = I(t)cos(2πfct) - Q(t)sin(2πfct)',
+        note: 'BPSK (M=2): 1 bit/sym; QPSK (M=4): 2 bits/sym; 8-PSK: 3; 16-QAM: 4 bits/sym',
+      },
+      {
+        label: 'Theoretical AWGN BER Benchmarks',
+        formula: 'BPSK/QPSK: BER = Q(√(2·Eb/N0))   |   16-QAM: ≈ (3/4)·Q(√(4·Eb / (5·N0)))',
+        note: 'QPSK doubles bit rate over BPSK with identical energy-per-bit BER performance',
+      },
+      {
+        label: 'OFDM Orthogonality & CP Overhead',
+        formula: 'x[n] = (1/N) Σ X[k] e^{j2πkn/N},   Δf = fs / N = 1 / T_u,   η_CP = N / (N + N_CP)',
+        note: 'Subcarrier sinc peaks sit directly on neighboring zero-crossings spaced by Δf = 1/T_u',
+      },
     ],
     keyPoints: [
-      'PWM and PPM keep pulse amplitude constant, encoding messages in pulse duration or position.',
-      'QPSK doubles spectral efficiency over BPSK at identical BER vs Eb/N0; 16-QAM packs 4 bits/symbol.',
-      'OFDM packs overlapping sinc subcarriers whose spectral peaks align with neighboring zero crossings.',
+      'PAM varies pulse amplitude (vulnerable to amplitude noise), whereas PWM and PPM use constant-amplitude pulses encoding samples in width or delay.',
+      'Matched-filter I/Q correlation demodulation projects received passband bursts onto cos(ωct) and -sin(ωct) basis functions.',
+      'Adding a Cyclic Prefix copies the last N_CP samples of each IFFT block to the front, converting linear channel convolution into clean circular convolution.',
     ],
+    workedExample: {
+      problem:
+        'Compare symbol rate and occupied symbol bandwidth for a R_b = 12 Mbps bitstream modulated with BPSK vs. 16-QAM, and compute CP efficiency for N_sc = 64 with N_CP = 16.',
+      solution:
+        'BPSK (1 bit/sym): R_s = 12 Mbaud. 16-QAM (4 bits/sym): R_s = 12 / 4 = 3 Mbaud (4× narrower main lobe!). For OFDM with N = 64 and N_CP = 16, symbol length is 80 samples, so useful throughput efficiency η_CP = 64 / 80 = 80% (20% CP overhead).',
+    },
+    commonPitfalls: [
+      'Confusing SNR per symbol (Es/N0) with SNR per bit (Eb/N0): Es/N0 = log2(M)·(Eb/N0) (+6.02 dB higher for 16-QAM than Eb/N0).',
+      'Assuming overlapping OFDM subcarrier spectra cause inter-carrier interference (orthogonality over T_u guarantees zero ICI when synchronized).',
+    ],
+    relatedLab: { label: 'Open Digital Mod / OFDM Lab', target: 'digital_mod' },
   },
 ];
 
@@ -410,29 +784,50 @@ export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
     },
   },
   {
-    id: 'exp_ch4_rx',
+    id: 'exp_ch4_superhet',
     number: 'Experiment 09',
+    title: 'Superheterodyne Tuning, LO Injection & Image Frequency Interference',
+    moduleTarget: 'superhet_lab',
+    objective:
+      'Verify LO frequency tracking f_LO = f_c ± f_IF and demonstrate why RF preselector filtering is essential to reject the image frequency f_im.',
+    instructions: [
+      'Open Superheterodyne Rx and toggle between High-Side and Low-Side LO injection.',
+      'Inject a strong interfering signal at f_im = f_c + 2·f_IF and switch RF Preselector Q from low selectivity to high selectivity.',
+      'Inspect the Mixer Output spectrum to see both f_c and f_im beat down onto f_IF when the preselector is bypassed.',
+    ],
+    parametersSummary: 'Superhet Rx · High-Side/Low-Side LO · Preselector Q Sweep · Image f_im',
+    expectedObservations: [
+      'Without RF preselection, the image station mixes directly onto f_IF and corrupts the baseband output.',
+      'Raising preselector Q attenuates f_im prior to mixing while passing the desired RF channel f_c cleanly.',
+    ],
+    conclusion:
+      'Because mixing folds both f_c and f_im onto the same f_IF, image suppression must happen ahead of the mixer.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch4_rx',
+    number: 'Experiment 10',
     title: 'Pre-/Post-Detection SNR, Noise Figure & Link Budget',
     moduleTarget: 'chapter4_rx',
     objective:
-      'Compare measured post-detection SNR against theory across channel noise sweeps and close an RF link budget.',
+      'Compare measured post-detection SNR against theory across channel noise sweeps, verify FM Pre/De-Emphasis gain, and close an RF link budget.',
     instructions: [
       'Open Ch. 4 Receiver & Link Budget and sweep channel SNR on FM vs Conventional AM.',
-      'Switch to Noise Figure and Sensitivity tabs to observe how NF and bandwidth B raise S_min.',
-      'Verify positive link margin in the Link Budget tab and observe distance sweep crossover.',
+      'Switch to the FM Pre/De-Emphasis tab and adjust breakpoint f1 from 600 Hz down to 150 Hz to match measured vs. theoretical gain I_de.',
+      'Inspect Cascaded Friis Noise Figure, thermal sensitivity S_min, and distance crossover in Link Budget.',
     ],
-    parametersSummary: 'FM vs AM · NF = 4 dB · B = 200 kHz · 915 MHz @ 5 km',
+    parametersSummary: 'FM vs AM · Pre/De-Emphasis · Friis NF · B = 200 kHz · 915 MHz @ 5 km',
     expectedObservations: [
       'FM achieves substantial post-detection SNR gain above ~10 dB IF SNR and drops sharply below threshold.',
-      'Doubling distance increases FSPL by 6 dB.',
+      'Lowering corner frequency f1 increases de-emphasis high-frequency noise roll-off in the baseband noise spectrum.',
     ],
     conclusion:
-      'Receiver noise figure, bandwidth, modulation processing gain, and path loss jointly govern link viability.',
+      'Receiver noise figure, bandwidth, modulation processing gain, emphasis filtering, and path loss jointly govern link viability.',
     presetConfig: {},
   },
   {
     id: 'exp_ch5_sampling',
-    number: 'Experiment 10',
+    number: 'Experiment 11',
     title: 'Aliasing, Uniform PCM SQNR & Jayant ADPCM',
     moduleTarget: 'sampling_coding',
     objective:
@@ -453,7 +848,7 @@ export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
   },
   {
     id: 'exp_ch5_digital',
-    number: 'Experiment 11',
+    number: 'Experiment 12',
     title: 'Digital Constellations & Real Passband BER (BPSK to 16-QAM)',
     moduleTarget: 'digital_mod',
     objective:
@@ -473,7 +868,7 @@ export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
   },
   {
     id: 'exp_ch5_ofdm',
-    number: 'Experiment 12',
+    number: 'Experiment 13',
     title: 'OFDM Subcarrier Orthogonality, IFFT/FFT & Cyclic Prefix',
     moduleTarget: 'ofdm_lab',
     objective:

@@ -6,7 +6,12 @@ import {
 } from '../dsp/fft';
 import { computeAnalyticSignal } from '../dsp/hilbert';
 import { compareSignals } from '../dsp/measurements';
-import type { BesselTerm, FmSimulationResult, SignalData } from '../types/signal';
+import type {
+  BesselTerm,
+  FmSimulationResult,
+  ModulationGenerationMethod,
+  SignalData,
+} from '../types/signal';
 
 export interface FmSingleToneParams {
   carrierAmplitude: number; // Ac (V)
@@ -15,6 +20,8 @@ export interface FmSingleToneParams {
   frequencyDeviationHz: number; // delta_f (Hz)
   samplingRate: number; // fs (Hz)
   duration: number; // seconds
+  generationMethod?: ModulationGenerationMethod;
+  armstrongMultiplierN?: number;
 }
 
 /**
@@ -106,8 +113,17 @@ export function modulateFmSignal(options: {
   carrierFrequency: number;
   frequencyDeviationHz: number;
   message: SignalData;
+  generationMethod?: ModulationGenerationMethod;
+  armstrongMultiplierN?: number;
 }): { carrier: SignalData; modulated: SignalData; instantaneousFrequency: SignalData; kf: number } {
-  const { carrierAmplitude, carrierFrequency, frequencyDeviationHz, message } = options;
+  const {
+    carrierAmplitude,
+    carrierFrequency,
+    frequencyDeviationHz,
+    message,
+    generationMethod = 'direct_vco',
+    armstrongMultiplierN = 8,
+  } = options;
   const n = message.samples.length;
   const fs = message.samplingRate;
   const dt = 1 / fs;
@@ -149,11 +165,23 @@ export function modulateFmSignal(options: {
   const modSamples = new Array<number>(n);
   const instFreqSamples = new Array<number>(n);
   const twoPi = 2 * Math.PI;
+  const multN = Math.max(1, Math.round(armstrongMultiplierN));
+  const useArmstrong = generationMethod === 'indirect_armstrong';
 
   for (let i = 0; i < n; i++) {
-    const phase = twoPi * carrierFrequency * message.time[i] + twoPi * kf * integral[i];
-    modSamples[i] = carrierAmplitude * Math.cos(phase);
-    instFreqSamples[i] = carrierFrequency + kf * message.samples[i];
+    const phiTotal = twoPi * kf * integral[i];
+    if (useArmstrong) {
+      // Armstrong NBFM quadrature phasor (1 + j*phi_nb) raised to N and hard-limited
+      const phiNb = phiTotal / multN;
+      const phiArm = multN * Math.atan2(phiNb, 1);
+      modSamples[i] = carrierAmplitude * Math.cos(twoPi * carrierFrequency * message.time[i] + phiArm);
+      // Actual instantaneous frequency reflects arctan compression 1/(1 + phiNb^2)
+      instFreqSamples[i] = carrierFrequency + (kf * message.samples[i]) / (1 + phiNb * phiNb);
+    } else {
+      const phase = twoPi * carrierFrequency * message.time[i] + phiTotal;
+      modSamples[i] = carrierAmplitude * Math.cos(phase);
+      instFreqSamples[i] = carrierFrequency + kf * message.samples[i];
+    }
   }
 
   const modulated: SignalData = {
@@ -161,9 +189,11 @@ export function modulateFmSignal(options: {
     samplingRate: fs,
     time: [...message.time],
     signalType: 'fm_modulated',
-    label: 'FM Modulated Signal',
+    label: useArmstrong ? `FM Armstrong (×${multN}) Signal` : 'FM Modulated Signal',
     unit: 'V',
     parameters: {
+      generationMethod: useArmstrong ? 'indirect_armstrong' : 'direct_vco',
+      armstrongMultiplierN: multN,
       carrierAmplitude,
       carrierFrequency,
       frequencyDeviationHz,
@@ -277,12 +307,16 @@ export function runSingleToneFmSimulation(params: FmSingleToneParams): FmSimulat
     frequencyDeviationHz,
     samplingRate,
     duration,
+    generationMethod = 'direct_vco',
+    armstrongMultiplierN = 8,
   } = params;
 
   const numSamples = validateSamplingAndDuration(samplingRate, duration);
   const time = createTimeAxis(numSamples, samplingRate);
   const beta = messageFrequency > 0 ? frequencyDeviationHz / messageFrequency : 0;
   const carsonBandwidthHz = 2 * (frequencyDeviationHz + messageFrequency);
+  const multN = Math.max(1, Math.round(armstrongMultiplierN));
+  const useArmstrong = generationMethod === 'indirect_armstrong';
 
   // Message: m(t) = Am * cos(2*pi*fm*t), unit peak 1 V for clean reference
   const messageAmplitude = 1;
@@ -310,7 +344,7 @@ export function runSingleToneFmSimulation(params: FmSingleToneParams): FmSimulat
     label: `Carrier (${carrierFrequency} Hz)`,
   });
 
-  // Closed-form single-tone FM: s(t) = Ac * cos(2*pi*fc*t + beta * sin(2*pi*fm*t))
+  // Closed-form single-tone FM (or Armstrong NBFM + xN):
   const modSamples = new Array<number>(numSamples);
   const instFreqSamples = new Array<number>(numSamples);
   const twoPiFc = 2 * Math.PI * carrierFrequency;
@@ -318,8 +352,15 @@ export function runSingleToneFmSimulation(params: FmSingleToneParams): FmSimulat
 
   for (let i = 0; i < numSamples; i++) {
     const t = time[i];
-    modSamples[i] = carrierAmplitude * Math.cos(twoPiFc * t + beta * Math.sin(twoPiFm * t));
-    instFreqSamples[i] = carrierFrequency + frequencyDeviationHz * Math.cos(twoPiFm * t);
+    if (useArmstrong) {
+      const phiNb = (beta / multN) * Math.sin(twoPiFm * t);
+      const phiArm = multN * Math.atan2(phiNb, 1);
+      modSamples[i] = carrierAmplitude * Math.cos(twoPiFc * t + phiArm);
+      instFreqSamples[i] = carrierFrequency + (frequencyDeviationHz * Math.cos(twoPiFm * t)) / (1 + phiNb * phiNb);
+    } else {
+      modSamples[i] = carrierAmplitude * Math.cos(twoPiFc * t + beta * Math.sin(twoPiFm * t));
+      instFreqSamples[i] = carrierFrequency + frequencyDeviationHz * Math.cos(twoPiFm * t);
+    }
   }
 
   const modulated: SignalData = {
@@ -327,9 +368,11 @@ export function runSingleToneFmSimulation(params: FmSingleToneParams): FmSimulat
     samplingRate,
     time,
     signalType: 'fm_modulated',
-    label: 'FM Modulated Signal',
+    label: useArmstrong ? `FM Armstrong (×${multN}) Signal` : 'FM Modulated Signal',
     unit: 'V',
     parameters: {
+      generationMethod: useArmstrong ? 'indirect_armstrong' : 'direct_vco',
+      armstrongMultiplierN: multN,
       carrierAmplitude,
       carrierFrequency,
       messageFrequency,
@@ -391,6 +434,7 @@ export function runSingleToneFmSimulation(params: FmSingleToneParams): FmSimulat
   );
 
   return {
+    generationMethod: useArmstrong ? 'indirect_armstrong' : 'direct_vco',
     message,
     carrier,
     modulated,

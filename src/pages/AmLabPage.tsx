@@ -1,20 +1,62 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, RotateCcw } from 'lucide-react';
+import { ArrowRight, Check, Download, GitCompare, RotateCcw } from 'lucide-react';
+import { computeMeanSquarePower } from '../channel/channel';
+import {
+  generateMessageByKind,
+  runDemodulationComparison,
+  runGenerationComparison,
+} from '../channel/endToEnd';
 import { AudioPlayerBar } from '../components/AudioPlayerBar';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
+import {
+  ModulatingSourceDeck,
+  type MessageSourceKind,
+} from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
-import { runSingleToneAmSimulation } from '../modulation/am';
-import type { AmMode } from '../types/signal';
+import { computeSingleSidedSpectrum, lowPassFilterZeroPhase } from '../dsp/fft';
+import { computeAnalyticSignal } from '../dsp/hilbert';
+import { compareSignals, getSpectrumMagnitudeNear } from '../dsp/measurements';
+import {
+  validateAndDecodeAudioFile,
+  type DecodedAudioClip,
+} from '../media/audioPipeline';
+import { extractActiveAudioWindowForRf } from '../media/audioSnippet';
+import { diodeRcEnvelopeDetect, modulateAmSignal } from '../modulation/am';
+import { demodulateByMethod } from '../modulation/demodulators';
+import {
+  DEMODULATOR_CATALOG,
+  GENERATION_METHOD_CATALOG,
+  MODULATION_CATALOG,
+  amModeToSystemMod,
+  getCompatibleDemodulators,
+  getDefaultDemodulator,
+  getDefaultGenerationMethod,
+  getGenerationMethodsForMod,
+  validateModDemodCompatibility,
+} from '../modulation/registry';
+import type {
+  AmMode,
+  AmSimulationResult,
+  DemodulatorKind,
+  ModulationGenerationMethod,
+  SignalData,
+  WaveformKind,
+} from '../types/signal';
 import {
   exportExperimentJson,
   exportSignalsToCsv,
   exportSpectrumToCsv,
   validateSamplingParameters,
 } from '../utils/validation';
+import type { SystemSimPreset } from './SystemSimPage';
 
 export interface AmLabPreset {
   mode?: AmMode;
+  waveform?: WaveformKind;
+  dutyCycle?: number;
+  generationMethod?: ModulationGenerationMethod;
+  demodulatorType?: DemodulatorKind;
   carrierAmplitude?: number;
   carrierFrequency?: number;
   messageFrequency?: number;
@@ -23,8 +65,26 @@ export interface AmLabPreset {
   duration?: number;
 }
 
-export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset }) => {
+const TRACE_COLORS = ['#0284C7', '#D97706', '#059669', '#7C3AED'];
+
+export const AmLabPage: React.FC<{
+  preset?: AmLabPreset | null;
+  onUseInSystemSim?: (preset: SystemSimPreset) => void;
+}> = ({ preset, onUseInSystemSim }) => {
+  const [labView, setLabView] = useState<'single' | 'compare'>('single');
+  const [compareFocus, setCompareFocus] = useState<'generation' | 'demodulation'>('generation');
+
   const [mode, setMode] = useState<AmMode>('conventional');
+  const [generationMethod, setGenerationMethod] =
+    useState<ModulationGenerationMethod>('direct_product');
+  const [demodulatorType, setDemodulatorType] = useState<DemodulatorKind>('envelope_analytic');
+
+  const [sourceKind, setSourceKind] = useState<MessageSourceKind>('waveform');
+  const [waveform, setWaveform] = useState<WaveformKind>('cosine');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
+  const [audioClip, setAudioClip] = useState<DecodedAudioClip | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
   const [carrierAmplitude, setCarrierAmplitude] = useState(1.0);
   const [carrierFrequency, setCarrierFrequency] = useState(1000);
   const [messageFrequency, setMessageFrequency] = useState(100);
@@ -32,20 +92,83 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
   const [samplingRate, setSamplingRate] = useState(20000);
   const [duration, setDuration] = useState(0.05);
   const [phaseErrorDeg, setPhaseErrorDeg] = useState(0);
+  const [freqOffsetHz, setFreqOffsetHz] = useState(0);
+  const [rcTimeConstantMs, setRcTimeConstantMs] = useState(2.5);
+  const [pllLoopBwHz, setPllLoopBwHz] = useState(240);
+  const [vsbVestigeRatio, setVsbVestigeRatio] = useState(0.3);
+
+  // Compare-mode channel conditions (toggleable noise so students can compare robustness)
+  const [compareNoiseEnabled, setCompareNoiseEnabled] = useState(false);
+  const [compareSnrDb, setCompareSnrDb] = useState(16);
 
   useEffect(() => {
     if (!preset) return;
-    if (preset.mode) setMode(preset.mode);
+    const nextMode = preset.mode ?? mode;
+    if (preset.mode) {
+      setMode(preset.mode);
+      const sysMod = amModeToSystemMod(preset.mode);
+      setGenerationMethod(preset.generationMethod ?? getDefaultGenerationMethod(sysMod));
+      setDemodulatorType(preset.demodulatorType ?? getDefaultDemodulator(sysMod));
+    } else {
+      if (preset.generationMethod) setGenerationMethod(preset.generationMethod);
+      if (preset.demodulatorType) setDemodulatorType(preset.demodulatorType);
+    }
+    if (preset.waveform) {
+      setWaveform(preset.waveform);
+      setSourceKind('waveform');
+    }
+    if (preset.dutyCycle !== undefined) setDutyCycle(preset.dutyCycle);
     if (preset.carrierAmplitude !== undefined) setCarrierAmplitude(preset.carrierAmplitude);
     if (preset.carrierFrequency !== undefined) setCarrierFrequency(preset.carrierFrequency);
     if (preset.messageFrequency !== undefined) setMessageFrequency(preset.messageFrequency);
     if (preset.modulationIndex !== undefined) setModulationIndex(preset.modulationIndex);
     if (preset.samplingRate !== undefined) setSamplingRate(preset.samplingRate);
     if (preset.duration !== undefined) setDuration(preset.duration);
+    void nextMode;
   }, [preset]);
 
+  const sysMod = amModeToSystemMod(mode);
+  const availableGenMethods = useMemo(() => getGenerationMethodsForMod(sysMod), [sysMod]);
+  const availableDemodulators = useMemo(() => getCompatibleDemodulators(sysMod), [sysMod]);
+
+  const handleModeChange = (nextMode: AmMode) => {
+    setMode(nextMode);
+    const nextSys = amModeToSystemMod(nextMode);
+    const allowedGens = getGenerationMethodsForMod(nextSys).map((g) => g.id);
+    if (!allowedGens.includes(generationMethod)) {
+      setGenerationMethod(getDefaultGenerationMethod(nextSys));
+    }
+    const allowedDemods = getCompatibleDemodulators(nextSys).map((d) => d.id);
+    if (!allowedDemods.includes(demodulatorType)) {
+      setDemodulatorType(getDefaultDemodulator(nextSys));
+    }
+  };
+
+  const handleAudioFile = async (file: File | undefined) => {
+    if (!file) return;
+    setAudioError(null);
+    try {
+      const decoded = await validateAndDecodeAudioFile(file);
+      setAudioClip(decoded);
+      setSourceKind('audio');
+      if (carrierFrequency < 2500) setCarrierFrequency(3200);
+      if (samplingRate < 24000) setSamplingRate(24000);
+    } catch (err) {
+      setAudioError((err as Error).message || 'Could not decode audio file.');
+    }
+  };
+
   const handleReset = () => {
+    setLabView('single');
+    setCompareFocus('generation');
     setMode('conventional');
+    setSourceKind('waveform');
+    setWaveform('cosine');
+    setDutyCycle(0.3);
+    setAudioClip(null);
+    setAudioError(null);
+    setGenerationMethod('direct_product');
+    setDemodulatorType('envelope_analytic');
     setCarrierAmplitude(1.0);
     setCarrierFrequency(1000);
     setMessageFrequency(100);
@@ -53,40 +176,268 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
     setSamplingRate(20000);
     setDuration(0.05);
     setPhaseErrorDeg(0);
+    setFreqOffsetHz(0);
+    setRcTimeConstantMs(2.5);
+    setPllLoopBwHz(240);
+    setVsbVestigeRatio(0.3);
+    setCompareNoiseEnabled(false);
+    setCompareSnrDb(16);
   };
+
+  const handleSendToEndToEnd = (
+    overrideGen?: ModulationGenerationMethod,
+    overrideDemod?: DemodulatorKind
+  ) => {
+    onUseInSystemSim?.({
+      waveform: sourceKind === 'waveform' ? waveform : 'sinusoid',
+      dutyCycle,
+      carrierAmplitude,
+      carrierFrequency,
+      messageFrequency,
+      modulationType: sysMod,
+      generationMethod: overrideGen ?? generationMethod,
+      demodulatorType: overrideDemod ?? demodulatorType,
+      amModulationIndex: modulationIndex,
+      vsbVestigeRatio,
+      rcTimeConstantMs,
+      phaseErrorDeg,
+      freqOffsetHz,
+      pllLoopBwHz,
+      samplingRate,
+      duration,
+    });
+  };
+
+  const audioMessageWindow = useMemo(() => {
+    if (sourceKind !== 'audio' || !audioClip) return null;
+    const raw = extractActiveAudioWindowForRf(audioClip, samplingRate, duration);
+    const safeBw = Math.min(1200, Math.max(250, carrierFrequency * 0.35));
+    const bandlimited = lowPassFilterZeroPhase(raw.samples, samplingRate, safeBw, 150);
+    let peak = 0;
+    for (let i = 0; i < bandlimited.length; i++) {
+      const a = Math.abs(bandlimited[i]);
+      if (a > peak) peak = a;
+    }
+    const targetPeak = modulationIndex * carrierAmplitude;
+    const gain = peak > 1e-9 ? targetPeak / peak : 1;
+    return {
+      signal: {
+        ...raw,
+        samples: bandlimited.map((v) => v * gain),
+        label: `Audio (${audioClip.fileName})`,
+      },
+      bandwidthHz: safeBw,
+    };
+  }, [sourceKind, audioClip, samplingRate, duration, carrierFrequency, modulationIndex, carrierAmplitude]);
+
+  const isSingleTone = sourceKind === 'waveform' && (waveform === 'sinusoid' || waveform === 'cosine');
+  const effectiveMsgBw =
+    sourceKind === 'audio' && audioMessageWindow
+      ? audioMessageWindow.bandwidthHz
+      : isSingleTone
+        ? messageFrequency
+        : Math.min(carrierFrequency * 0.42, messageFrequency * 3);
 
   const validationIssues = useMemo(
     () =>
       validateSamplingParameters({
-        signalFreqHz: messageFrequency,
+        signalFreqHz:
+          sourceKind === 'audio' && audioMessageWindow ? audioMessageWindow.bandwidthHz : messageFrequency,
         carrierFreqHz: carrierFrequency,
         samplingRateHz: samplingRate,
         durationSec: duration,
       }),
-    [messageFrequency, carrierFrequency, samplingRate, duration]
+    [sourceKind, audioMessageWindow, messageFrequency, carrierFrequency, samplingRate, duration]
   );
 
   const hasFatal = validationIssues.some((v) => v.severity === 'error');
 
-  const result = useMemo(() => {
-    if (hasFatal) return null;
+  const compatibility = useMemo(
+    () =>
+      validateModDemodCompatibility(sysMod, demodulatorType, {
+        amModulationIndex: modulationIndex,
+        vsbVestigeRatio,
+        phaseErrorDeg,
+        freqOffsetHz,
+        rcTimeConstantMs,
+        carrierFrequencyHz: carrierFrequency,
+        messageFrequencyHz: effectiveMsgBw,
+      }),
+    [
+      sysMod,
+      demodulatorType,
+      modulationIndex,
+      vsbVestigeRatio,
+      phaseErrorDeg,
+      freqOffsetHz,
+      rcTimeConstantMs,
+      carrierFrequency,
+      effectiveMsgBw,
+    ]
+  );
+
+  // Single Method simulation using selected generationMethod AND selected demodulatorType
+  const result = useMemo<AmSimulationResult | null>(() => {
+    if (labView !== 'single' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
     try {
-      return runSingleToneAmSimulation({
+      const messageAmplitude = modulationIndex * carrierAmplitude;
+      const message =
+        sourceKind === 'audio' && audioMessageWindow
+          ? audioMessageWindow.signal
+          : generateMessageByKind({
+              waveform,
+              amplitude: messageAmplitude,
+              frequency: messageFrequency,
+              dutyCycle,
+              samplingRate,
+              duration,
+            });
+      const numSamples = message.samples.length;
+
+      const { carrier, modulated } = modulateAmSignal({
         mode,
         carrierAmplitude,
         carrierFrequency,
-        messageFrequency,
         modulationIndex,
-        samplingRate,
-        duration,
-        phaseErrorDeg,
+        message,
+        vsbVestigeRatio,
+        messageBandwidthHz: effectiveMsgBw,
+        generationMethod,
       });
+
+      const { demodulated } = demodulateByMethod({
+        received: modulated,
+        modulationType: sysMod,
+        demodulatorType,
+        carrierFrequency,
+        carrierAmplitude,
+        amModulationIndex: modulationIndex,
+        fmFrequencyDeviationHz: 300,
+        pmPhaseDeviationRad: 2.0,
+        messageBandwidthHz: effectiveMsgBw,
+        targetMessagePeak: messageAmplitude,
+        rcTimeConstantMs,
+        phaseErrorDeg,
+        freqOffsetHz,
+        pllLoopBwHz,
+        enforceCompatibility: true,
+      });
+
+      const analyticMod = computeAnalyticSignal(modulated);
+      const envelope: SignalData =
+        demodulatorType === 'envelope_diode_rc'
+          ? {
+              ...analyticMod.envelope,
+              samples: diodeRcEnvelopeDetect(modulated.samples, samplingRate, rcTimeConstantMs),
+              label: `Diode+RC Envelope (τ=${rcTimeConstantMs.toFixed(1)} ms)`,
+            }
+          : analyticMod.envelope;
+
+      const messageSpectrum = computeSingleSidedSpectrum(message);
+      const modulatedSpectrum = computeSingleSidedSpectrum(modulated);
+      const demodulatedSpectrum = computeSingleSidedSpectrum(demodulated);
+
+      const margin = Math.max(1, Math.floor(numSamples * 0.05));
+      let envMax = -Infinity;
+      let envMin = Infinity;
+      for (let i = margin; i < numSamples - margin; i++) {
+        const val = envelope.samples[i];
+        if (val > envMax) envMax = val;
+        if (val < envMin) envMin = val;
+      }
+
+      const estimatedModIndex =
+        mode === 'conventional' && envMax + envMin > 1e-9
+          ? (envMax - envMin) / (envMax + envMin)
+          : null;
+
+      const carrierPower = mode === 'conventional' ? (carrierAmplitude * carrierAmplitude) / 2 : 0;
+      const measuredTotalPower = computeMeanSquarePower(modulated.samples);
+      let sidebandPower = 0;
+      if (isSingleTone) {
+        if (mode === 'conventional') {
+          sidebandPower = carrierPower * ((modulationIndex * modulationIndex) / 2);
+        } else if (mode === 'dsb_sc') {
+          const sc = modulationIndex > 0 ? modulationIndex : 1;
+          sidebandPower = (carrierAmplitude * sc) ** 2 / 4;
+        } else if (mode === 'vsb') {
+          sidebandPower = measuredTotalPower;
+        } else {
+          const sc = modulationIndex > 0 ? modulationIndex : 1;
+          sidebandPower = (carrierAmplitude * sc) ** 2 / 2;
+        }
+      } else {
+        sidebandPower = Math.max(0, measuredTotalPower - carrierPower);
+      }
+      const totalPower = carrierPower + sidebandPower;
+      const efficiencyPercent = totalPower > 0 ? (sidebandPower / totalPower) * 100 : 0;
+
+      const usbFreqHz = carrierFrequency + messageFrequency;
+      const lsbFreqHz = Math.max(0, carrierFrequency - messageFrequency);
+      const bandwidthHz =
+        mode === 'ssb_usb' || mode === 'ssb_lsb'
+          ? effectiveMsgBw
+          : mode === 'vsb'
+            ? (1 + vsbVestigeRatio) * effectiveMsgBw
+            : 2 * effectiveMsgBw;
+
+      const cmp = compareSignals(
+        { ...message, samples: message.samples.slice(margin, numSamples - margin) },
+        { ...demodulated, samples: demodulated.samples.slice(margin, numSamples - margin) }
+      );
+
+      return {
+        mode,
+        generationMethod,
+        demodulatorType,
+        message,
+        carrier,
+        modulated,
+        demodulated,
+        envelope,
+        messageSpectrum,
+        modulatedSpectrum,
+        demodulatedSpectrum,
+        theoretical: {
+          modulationIndex,
+          isOvermodulated: mode === 'conventional' && modulationIndex > 1,
+          carrierPower,
+          sidebandPower,
+          totalPower,
+          efficiencyPercent,
+          bandwidthHz,
+          carrierFreqHz: carrierFrequency,
+          usbFreqHz,
+          lsbFreqHz,
+        },
+        measured: {
+          estimatedModIndex,
+          envelopeMax: envMax,
+          envelopeMin: envMin,
+          reconstructionCorrelation: cmp.correlation,
+          reconstructionRmse: cmp.rmse,
+          carrierBinMagnitude: getSpectrumMagnitudeNear(modulatedSpectrum, carrierFrequency),
+          usbBinMagnitude: getSpectrumMagnitudeNear(modulatedSpectrum, usbFreqHz),
+          lsbBinMagnitude: getSpectrumMagnitudeNear(modulatedSpectrum, lsbFreqHz),
+        },
+      };
     } catch {
       return null;
     }
   }, [
+    labView,
     hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    isSingleTone,
+    effectiveMsgBw,
     mode,
+    sysMod,
+    generationMethod,
+    demodulatorType,
     carrierAmplitude,
     carrierFrequency,
     messageFrequency,
@@ -94,7 +445,150 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
     samplingRate,
     duration,
     phaseErrorDeg,
+    freqOffsetHz,
+    rcTimeConstantMs,
+    pllLoopBwHz,
+    vsbVestigeRatio,
   ]);
+
+  // Compare Mode: Generation Comparison across all Tx circuit topologies for this AM mode
+  const genComparison = useMemo(() => {
+    if (labView !== 'compare' || compareFocus !== 'generation' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
+    try {
+      return runGenerationComparison({
+        modulationType: sysMod,
+        generationMethods: availableGenMethods.map((g) => g.id),
+        demodulatorType,
+        waveform,
+        messageAmplitude: modulationIndex * carrierAmplitude,
+        messageFrequency,
+        dutyCycle,
+        customMessage: audioMessageWindow?.signal,
+        customMessageBandwidthHz: audioMessageWindow?.bandwidthHz,
+        carrierAmplitude,
+        carrierFrequency,
+        amModulationIndex: modulationIndex,
+        vsbVestigeRatio,
+        fmFrequencyDeviationHz: 300,
+        attenuationDb: 0,
+        snrDb: compareSnrDb,
+        noiseEnabled: compareNoiseEnabled,
+        seed: 101,
+        samplingRate,
+        duration,
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    labView,
+    compareFocus,
+    hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    sysMod,
+    availableGenMethods,
+    demodulatorType,
+    modulationIndex,
+    carrierAmplitude,
+    messageFrequency,
+    carrierFrequency,
+    vsbVestigeRatio,
+    compareSnrDb,
+    compareNoiseEnabled,
+    samplingRate,
+    duration,
+  ]);
+
+  // Compare Mode: Demodulation Comparison across all compatible detectors on identical Rx buffer
+  const demodComparison = useMemo(() => {
+    if (labView !== 'compare' || compareFocus !== 'demodulation' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
+    try {
+      return runDemodulationComparison({
+        modulationType: sysMod,
+        generationMethod,
+        demodulators: availableDemodulators.map((d) => d.id),
+        waveform,
+        messageAmplitude: modulationIndex * carrierAmplitude,
+        messageFrequency,
+        dutyCycle,
+        customMessage: audioMessageWindow?.signal,
+        customMessageBandwidthHz: audioMessageWindow?.bandwidthHz,
+        carrierAmplitude,
+        carrierFrequency,
+        amModulationIndex: modulationIndex,
+        vsbVestigeRatio,
+        fmFrequencyDeviationHz: 300,
+        attenuationDb: 0,
+        snrDb: compareSnrDb,
+        noiseEnabled: compareNoiseEnabled,
+        seed: 101,
+        samplingRate,
+        duration,
+        rcTimeConstantMs,
+        phaseErrorDeg,
+        freqOffsetHz,
+        pllLoopBwHz,
+        lpfCutoffFactor: 1.0,
+        agcEnabled: true,
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    labView,
+    compareFocus,
+    hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    sysMod,
+    generationMethod,
+    availableDemodulators,
+    modulationIndex,
+    carrierAmplitude,
+    messageFrequency,
+    carrierFrequency,
+    vsbVestigeRatio,
+    compareSnrDb,
+    compareNoiseEnabled,
+    samplingRate,
+    duration,
+    rcTimeConstantMs,
+    phaseErrorDeg,
+    freqOffsetHz,
+    pllLoopBwHz,
+  ]);
+
+  const activeGenMeta = GENERATION_METHOD_CATALOG[generationMethod];
+  const activeDemodMeta = DEMODULATOR_CATALOG[demodulatorType];
+  const activeControls = new Set(activeDemodMeta.controls);
+
+  const showRcCtrl =
+    (labView === 'single' && activeControls.has('rcTimeConstantMs')) ||
+    (labView === 'compare' &&
+      compareFocus === 'demodulation' &&
+      availableDemodulators.some((d) => d.controls.includes('rcTimeConstantMs')));
+  const showPhaseErrCtrl =
+    (labView === 'single' && activeControls.has('phaseErrorDeg')) ||
+    (labView === 'compare' &&
+      compareFocus === 'demodulation' &&
+      availableDemodulators.some((d) => d.controls.includes('phaseErrorDeg')));
+  const showFreqOffsetCtrl =
+    (labView === 'single' && activeControls.has('freqOffsetHz')) ||
+    (labView === 'compare' &&
+      compareFocus === 'demodulation' &&
+      availableDemodulators.some((d) => d.controls.includes('freqOffsetHz')));
+  const showLoopBwCtrl =
+    (labView === 'single' && activeControls.has('pllLoopBwHz')) ||
+    (labView === 'compare' &&
+      compareFocus === 'demodulation' &&
+      availableDemodulators.some((d) => d.controls.includes('pllLoopBwHz')));
 
   const modStateLabel =
     mode !== 'conventional'
@@ -109,18 +603,51 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Module 2: AM Modulation & Demodulation</h1>
+          <h1 className="text-lg font-bold text-slate-900">Module 2: AM Modulation &amp; Demodulation</h1>
           <p className="text-xs text-slate-500">
-            Conventional AM · DSB-SC · Single-Sideband (SSB) · Envelope & Coherent Detection · Power
-            & Efficiency
+            Select &amp; compare AM generation circuits (Square-Law, Switching, Ring, Hartley,
+            Weaver) and compatible detectors
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+            <button
+              type="button"
+              onClick={() => setLabView('single')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                labView === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Single Method
+            </button>
+            <button
+              type="button"
+              onClick={() => setLabView('compare')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                labView === 'compare' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              Compare Methods
+            </button>
+          </div>
+
+          {onUseInSystemSim && (
+            <button
+              type="button"
+              onClick={() => handleSendToEndToEnd()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-md whitespace-nowrap shrink-0"
+            >
+              Use in End-to-End Link
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
@@ -132,16 +659,57 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+          <ModulatingSourceDeck
+            sourceKind={sourceKind}
+            onSourceKindChange={setSourceKind}
+            waveform={waveform}
+            onWaveformChange={setWaveform}
+            dutyCycle={dutyCycle}
+            onDutyCycleChange={setDutyCycle}
+            messageFrequency={messageFrequency}
+            onMessageFrequencyChange={setMessageFrequency}
+            minFreq={20}
+            maxFreq={800}
+            stepFreq={10}
+            audioClip={audioClip}
+            audioError={audioError}
+            audioBandHz={audioMessageWindow?.bandwidthHz}
+            onAudioFileSelected={handleAudioFile}
+          />
+
           <SelectControl
             label="AM Modulation Mode"
             value={mode}
-            onChange={setMode}
+            onChange={handleModeChange}
             options={[
-              { value: 'conventional', label: 'Conventional AM (Envelope Detectable)' },
+              { value: 'conventional', label: 'Conventional AM (DSB-LC)' },
               { value: 'dsb_sc', label: 'DSB-SC (Suppressed Carrier)' },
               { value: 'ssb_usb', label: 'SSB — Upper Sideband (USB)' },
               { value: 'ssb_lsb', label: 'SSB — Lower Sideband (LSB)' },
+              { value: 'vsb', label: 'VSB — Vestigial Sideband' },
             ]}
+          />
+
+          <SelectControl
+            label="Generation Method (Tx Circuit)"
+            value={generationMethod}
+            onChange={setGenerationMethod}
+            options={availableGenMethods.map((g) => ({
+              value: g.id,
+              label: g.name,
+            }))}
+            hint={activeGenMeta.circuitTopology}
+          />
+
+          <SelectControl
+            label="Demodulation Method (Rx Detector)"
+            value={demodulatorType}
+            onChange={setDemodulatorType}
+            options={availableDemodulators.map((d) => ({
+              value: d.id,
+              label: d.name,
+            }))}
+            hint={activeDemodMeta.synchronizationNeeds}
           />
 
           {mode === 'conventional' && (
@@ -201,27 +769,97 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
             unit="Hz"
             onChange={setCarrierFrequency}
           />
-          <SliderControl
-            label="Message Frequency (f_m)"
-            value={messageFrequency}
-            min={20}
-            max={800}
-            step={10}
-            unit="Hz"
-            onChange={setMessageFrequency}
-          />
 
-          {mode !== 'conventional' && (
+          {mode === 'vsb' && (
             <SliderControl
-              label="Coherent LO Phase Error"
-              value={phaseErrorDeg}
-              min={-90}
-              max={90}
-              step={5}
-              unit="deg"
-              onChange={setPhaseErrorDeg}
-              hint="Coherent output scales by cos(Δθ); 90° causes quadrature null."
+              label="VSB Vestige Ratio (α_v)"
+              value={vsbVestigeRatio}
+              min={0.1}
+              max={0.85}
+              step={0.05}
+              unit=""
+              onChange={setVsbVestigeRatio}
+              hint={`Complementary vestige transition width f_v = ${(vsbVestigeRatio * messageFrequency).toFixed(0)} Hz`}
             />
+          )}
+
+          {(showRcCtrl || showPhaseErrCtrl || showFreqOffsetCtrl || showLoopBwCtrl) && (
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="text-xs font-semibold text-slate-800">
+                Receiver / Detector Tuning
+              </div>
+              {showRcCtrl && (
+                <SliderControl
+                  label="Diode RC Time Constant (τ = R·C)"
+                  value={rcTimeConstantMs}
+                  min={0.3}
+                  max={18.0}
+                  step={0.3}
+                  unit="ms"
+                  onChange={setRcTimeConstantMs}
+                  hint={`Design rule 1/fc (${(1000 / carrierFrequency).toFixed(2)} ms) ≪ RC ≪ 1/fm (${(1000 / messageFrequency).toFixed(1)} ms).`}
+                />
+              )}
+              {showPhaseErrCtrl && (
+                <SliderControl
+                  label="Coherent LO Phase Error (Δθ)"
+                  value={phaseErrorDeg}
+                  min={-90}
+                  max={90}
+                  step={5}
+                  unit="deg"
+                  onChange={setPhaseErrorDeg}
+                  hint="Fixed LO scales by cos(Δθ); Costas Loop actively locks phase toward 0°."
+                />
+              )}
+              {showFreqOffsetCtrl && (
+                <SliderControl
+                  label="Coherent LO Frequency Offset (Δf_LO)"
+                  value={freqOffsetHz}
+                  min={-50}
+                  max={50}
+                  step={2}
+                  unit="Hz"
+                  onChange={setFreqOffsetHz}
+                />
+              )}
+              {showLoopBwCtrl && (
+                <SliderControl
+                  label="Costas Loop Bandwidth"
+                  value={pllLoopBwHz}
+                  min={60}
+                  max={600}
+                  step={20}
+                  unit="Hz"
+                  onChange={setPllLoopBwHz}
+                />
+              )}
+            </div>
+          )}
+
+          {labView === 'compare' && (
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-800">Comparison Channel</div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={compareNoiseEnabled}
+                  onChange={(e) => setCompareNoiseEnabled(e.target.checked)}
+                />
+                Add AWGN Channel Noise for Robustness Test
+              </label>
+              {compareNoiseEnabled && (
+                <SliderControl
+                  label="Test Channel SNR"
+                  value={compareSnrDb}
+                  min={2}
+                  max={30}
+                  step={1}
+                  unit="dB"
+                  onChange={setCompareSnrDb}
+                />
+              )}
+            </div>
           )}
 
           <div className="pt-3 border-t border-slate-200 space-y-3">
@@ -246,34 +884,18 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
           </div>
 
           <div
-            className={`p-3 rounded-md border text-xs leading-relaxed ${
-              mode === 'conventional' && modulationIndex > 1
+            className={`p-3 rounded-md border text-xs leading-relaxed space-y-1.5 ${
+              compatibility.severity === 'warning' || (mode === 'conventional' && modulationIndex > 1)
                 ? 'bg-amber-50 border-amber-200 text-amber-900'
                 : 'bg-slate-50 border-slate-200 text-slate-700'
             }`}
           >
-            <div className="font-semibold mb-1">{modStateLabel}</div>
-            {mode === 'conventional' && modulationIndex > 1 ? (
-              <p>
-                Because μ &gt; 1, the factor 1 + μ cos(2πf_mt) becomes negative during troughs,
-                causing a 180° carrier phase reversal. A simple envelope detector tracks |1 + μ
-                cos(2πf_mt)| and produces rectified distortion instead of the true sinusoid.
-              </p>
-            ) : mode === 'conventional' ? (
-              <p>
-                Envelope remains strictly non-negative (A_min ={' '}
-                {(carrierAmplitude * (1 - modulationIndex)).toFixed(2)} V). Envelope detection
-                recovers the baseband message cleanly.
-              </p>
-            ) : (
-              <p>
-                Carrier component is suppressed. Synchronous multiplication by 2 cos(2πf_ct + Δθ)
-                followed by low-pass filtering recovers the baseband message.
-              </p>
-            )}
+            <div className="font-semibold text-slate-900">{modStateLabel}</div>
+            <p className="font-mono text-[11px] text-slate-700">{activeGenMeta.equation}</p>
+            <p>{compatibility.warningNote ?? activeGenMeta.theorySummary}</p>
           </div>
 
-          {result && (
+          {labView === 'single' && result && (
             <div className="pt-2 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -303,6 +925,8 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                 onClick={() =>
                   exportExperimentJson('am_results.json', {
                     mode,
+                    generationMethod,
+                    demodulatorType,
                     theoretical: result.theoretical,
                     measured: result.measured,
                   })
@@ -316,9 +940,26 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
           )}
         </div>
 
+        {/* Right Workspace */}
         <div className="xl:col-span-8 space-y-4">
-          {result && (
+          {labView === 'single' && result && (
             <>
+              <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-slate-700">
+                  <span className="font-semibold text-slate-900">Active Chain:</span>{' '}
+                  {MODULATION_CATALOG[sysMod].shortName} →{' '}
+                  <span className="font-medium text-sky-700">{activeGenMeta.name}</span> →{' '}
+                  <span className="font-medium text-emerald-700">{activeDemodMeta.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLabView('compare')}
+                  className="text-xs font-medium text-sky-700 hover:text-sky-900 whitespace-nowrap"
+                >
+                  Compare alternative methods →
+                </button>
+              </div>
+
               <AudioPlayerBar
                 signals={[
                   { id: 'msg', label: 'Message m(t)', signal: result.message },
@@ -330,11 +971,13 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="Baseband Message & High-Frequency Carrier"
-                  subtitle={`fm = ${messageFrequency} Hz · fc = ${carrierFrequency} Hz · Ac = ${carrierAmplitude.toFixed(2)} V`}
-                  description="Compares the low-frequency modulating message m(t) against the unmodulated high-frequency cosine carrier c(t). Notice fc ≫ fm so multiple carrier cycles fit inside each message period."
+                  subtitle={`${result.message.label} · fc = ${carrierFrequency} Hz · Ac = ${carrierAmplitude.toFixed(2)} V`}
+                  description="Compares the selected baseband modulating message m(t) against the unmodulated high-frequency cosine carrier c(t)."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
-                  defaultXRange={[0, Math.min(duration, 2 / messageFrequency)]}
+                  defaultXRange={
+                    sourceKind === 'audio' ? [0, duration] : [0, Math.min(duration, 2 / messageFrequency)]
+                  }
                   traces={[
                     {
                       id: 'car',
@@ -346,7 +989,7 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                     },
                     {
                       id: 'msg',
-                      label: `Message (${messageFrequency} Hz)`,
+                      label: result.message.label,
                       x: result.message.time,
                       y: result.message.samples,
                       color: '#0284C7',
@@ -357,18 +1000,24 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                 />
 
                 <SignalPlot
-                  title="Modulated AM Waveform & Analytic Envelope"
-                  subtitle={`Mode: ${mode.toUpperCase().replace('_', '-')} · μ = ${modulationIndex.toFixed(2)}`}
+                  title="Modulated AM Waveform & Envelope"
+                  subtitle={`${activeGenMeta.shortName} · μ = ${modulationIndex.toFixed(2)}`}
                   description={
                     mode === 'conventional'
                       ? modulationIndex > 1
-                        ? 'Overmodulation (μ > 1) forces 1 + μ·m_norm(t) negative, pinching the envelope at 0 V and flipping carrier phase by 180°.'
-                        : 'The red analytic envelope |z(t)| traces the upper boundary Ac[1 + μ·m_norm(t)] smoothly between A_min and A_max without phase reversals.'
-                      : 'In suppressed-carrier modes (DSB-SC / SSB), the envelope reflects |m(t)| (or its analytic magnitude) and carrier phase inverts at message zero crossings.'
+                        ? 'Overmodulation (μ > 1) pinches the envelope at 0 V and flips carrier phase by 180°.'
+                        : demodulatorType === 'envelope_diode_rc'
+                          ? 'Red trace shows the physical Diode + RC capacitor discharge envelope with τ_RC.'
+                          : 'Red trace shows the ideal analytic envelope |z(t)| tracing Ac[1 + μ·m_n(t)].'
+                      : 'In suppressed-carrier modes, the envelope tracks |m(t)| and phase flips by 180° at zero crossings.'
                   }
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
-                  defaultXRange={[0, Math.min(duration, 2.5 / messageFrequency)]}
+                  defaultXRange={
+                    sourceKind === 'audio'
+                      ? [0, duration]
+                      : [0, Math.min(duration, 2.5 / messageFrequency)]
+                  }
                   traces={[
                     {
                       id: 'mod',
@@ -380,7 +1029,7 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                     },
                     {
                       id: 'env',
-                      label: 'Envelope |z(t)|',
+                      label: result.envelope.label,
                       x: result.envelope.time,
                       y: result.envelope.samples,
                       color: '#DC2626',
@@ -394,19 +1043,13 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="AM Passband Spectrum (Carrier & Sidebands)"
-                  subtitle={`LSB = ${result.theoretical.lsbFreqHz} Hz · fc = ${carrierFrequency} Hz · USB = ${result.theoretical.usbFreqHz} Hz`}
-                  description={
-                    mode === 'conventional'
-                      ? 'Shows the strong carrier spike at fc flanked by symmetric Lower (fc - fm) and Upper (fc + fm) sidebands each of height μ·Ac / 2.'
-                      : mode === 'dsb_sc'
-                        ? 'Carrier at fc is suppressed (0 V), leaving all transmitted power inside the symmetric LSB and USB sidebands.'
-                        : 'Single-Sideband filtering eliminates both the carrier and one redundant sideband, halving occupied RF bandwidth to fm.'
-                  }
+                  subtitle={`fc = ${carrierFrequency} Hz · Est. BW = ${result.theoretical.bandwidthHz.toFixed(0)} Hz`}
+                  description={`RF spectrum generated by ${activeGenMeta.name}. Notice carrier suppression, sideband harmonics, or vestigial roll-off.`}
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
-                    Math.max(0, carrierFrequency - 3.5 * messageFrequency),
-                    Math.min(samplingRate / 2, carrierFrequency + 3.5 * messageFrequency),
+                    Math.max(0, carrierFrequency - 3.5 * effectiveMsgBw),
+                    Math.min(samplingRate / 2, carrierFrequency + 3.5 * effectiveMsgBw),
                   ]}
                   traces={[
                     {
@@ -424,12 +1067,8 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
 
                 <SignalPlot
                   title="Original vs Demodulated Message"
-                  subtitle={`Correlation r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
-                  description={
-                    mode === 'conventional'
-                      ? 'Compares the transmitted message m(t) against the envelope-detected output. Any divergence at μ > 1 highlights nonlinear envelope rectification distortion.'
-                      : 'Compares m(t) with the synchronous coherent detector output. Phase error Δθ on the local oscillator attenuates the recovered signal by cos(Δθ).'
-                  }
+                  subtitle={`${activeDemodMeta.shortName} · r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
+                  description={activeDemodMeta.theorySummary}
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[
@@ -443,7 +1082,7 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                     },
                     {
                       id: 'dem',
-                      label: result.demodulated.label,
+                      label: `${activeDemodMeta.shortName} m̂(t)`,
                       x: result.demodulated.time,
                       y: result.demodulated.samples,
                       color: '#059669',
@@ -464,7 +1103,7 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                     theoretical: `${result.theoretical.modulationIndex.toFixed(3)}`,
                     measured:
                       result.measured.estimatedModIndex !== null
-                        ? `${result.measured.estimatedModIndex.toFixed(3)} (from Amax=${result.measured.envelopeMax.toFixed(2)}, Amin=${result.measured.envelopeMin.toFixed(2)})`
+                        ? `${result.measured.estimatedModIndex.toFixed(3)} (Amax=${result.measured.envelopeMax.toFixed(2)}, Amin=${result.measured.envelopeMin.toFixed(2)})`
                         : 'N/A (Suppressed Carrier)',
                   },
                   {
@@ -494,6 +1133,375 @@ export const AmLabPage: React.FC<{ preset?: AmLabPreset | null }> = ({ preset })
                   },
                 ]}
               />
+            </>
+          )}
+
+          {labView === 'compare' && (
+            <>
+              <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-700">
+                  <span className="font-semibold text-slate-900">
+                    {MODULATION_CATALOG[sysMod].name}:
+                  </span>{' '}
+                  {compareFocus === 'generation'
+                    ? `Comparing all ${availableGenMethods.length} modulation generation circuits using identical input m(t) and ${activeDemodMeta.shortName}.`
+                    : `Comparing all ${availableDemodulators.length} compatible demodulators on the exact same received buffer from ${activeGenMeta.shortName}.`}
+                </div>
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setCompareFocus('generation')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
+                      compareFocus === 'generation'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Compare Generation ({availableGenMethods.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompareFocus('demodulation')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
+                      compareFocus === 'demodulation'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Compare Demodulation ({availableDemodulators.length})
+                  </button>
+                </div>
+              </div>
+
+              {compareFocus === 'generation' && genComparison && (
+                <>
+                  <AudioPlayerBar
+                    signals={[
+                      { id: 'orig', label: 'Original m(t)', signal: genComparison.message },
+                      ...genComparison.entries.map((e) => ({
+                        id: e.generationMethod,
+                        label: `${GENERATION_METHOD_CATALOG[e.generationMethod].shortName} Recovered`,
+                        signal: e.result.recovered,
+                      })),
+                    ]}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <SignalPlot
+                      title="Tx Waveforms by Generation Circuit"
+                      subtitle={`fc = ${carrierFrequency} Hz · μ = ${modulationIndex.toFixed(2)}`}
+                      description="Overlays modulated passband waveforms produced by different Tx circuit topologies from the exact same message m(t)."
+                      xLabel="Time (s)"
+                      yLabel="Amplitude (V)"
+                      defaultXRange={
+                        sourceKind === 'audio' ? [0, duration] : [0, Math.min(duration, 2 / messageFrequency)]
+                      }
+                      height={230}
+                      traces={genComparison.entries.map((entry, idx) => ({
+                        id: `gen_w_${entry.generationMethod}`,
+                        label: GENERATION_METHOD_CATALOG[entry.generationMethod].shortName,
+                        x: entry.result.transmitted.time,
+                        y: entry.result.transmitted.samples,
+                        color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                        lineWidth: 1.4,
+                      }))}
+                    />
+
+                    <SignalPlot
+                      title="Tx Passband Spectra by Generation Method"
+                      subtitle="Inspect carrier suppression, image sideband rejection, and skirt roll-off"
+                      description="Compares passband spectral purity across Tx hardware methods — e.g., Ring vs Dual-AM carrier residual or Hartley vs Filter vs Weaver SSB suppression."
+                      xLabel="Frequency (Hz)"
+                      yLabel="Magnitude (V)"
+                      defaultXRange={[
+                        Math.max(0, carrierFrequency - 4 * effectiveMsgBw),
+                        Math.min(samplingRate / 2, carrierFrequency + 4 * effectiveMsgBw),
+                      ]}
+                      height={230}
+                      traces={genComparison.entries.map((entry, idx) => ({
+                        id: `gen_sp_${entry.generationMethod}`,
+                        label: GENERATION_METHOD_CATALOG[entry.generationMethod].shortName,
+                        x: entry.result.transmittedSpectrum.frequencies,
+                        y: entry.result.transmittedSpectrum.magnitudes,
+                        color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                        lineWidth: 1.6,
+                      }))}
+                    />
+                  </div>
+
+                  <SignalPlot
+                    title="Recovered Output by Generation Method vs Original m(t)"
+                    subtitle={`Demodulated via ${activeDemodMeta.name}`}
+                    description="Verifies how end-to-end message recovery behaves when each generation topology feeds the active receiver."
+                    xLabel="Time (s)"
+                    yLabel="Amplitude (V)"
+                    height={230}
+                    traces={[
+                      {
+                        id: 'orig_gen',
+                        label: 'Original m(t)',
+                        x: genComparison.message.time,
+                        y: genComparison.message.samples,
+                        color: '#0F172A',
+                        lineWidth: 2,
+                      },
+                      ...genComparison.entries.map((entry, idx) => ({
+                        id: `gen_rec_${entry.generationMethod}`,
+                        label: `${GENERATION_METHOD_CATALOG[entry.generationMethod].shortName} (r=${entry.result.reconstructionCorrelation.toFixed(4)})`,
+                        x: entry.result.recovered.time,
+                        y: entry.result.recovered.samples,
+                        color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                        dashed: idx % 2 === 1,
+                        lineWidth: 1.6,
+                      })),
+                    ]}
+                  />
+
+                  <div className="bg-white border border-slate-200 rounded-lg p-4">
+                    <h3 className="text-sm font-semibold text-slate-900 mb-3">
+                      Select Your Preferred Modulation Generation Method
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-left">
+                            <th className="py-2 pr-3 font-medium">Generation Circuit Method</th>
+                            <th className="py-2 px-2 font-medium text-right">Tx Power (W)</th>
+                            <th className="py-2 px-2 font-medium text-right">Est. BW (Hz)</th>
+                            <th className="py-2 px-2 font-medium text-right">Corr. r</th>
+                            <th className="py-2 px-2 font-medium text-right">RMSE (V)</th>
+                            <th className="py-2 pl-3 font-medium text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {genComparison.entries.map((entry, idx) => {
+                            const meta = GENERATION_METHOD_CATALOG[entry.generationMethod];
+                            const isSelected = generationMethod === entry.generationMethod;
+                            return (
+                              <tr
+                                key={entry.generationMethod}
+                                className={isSelected ? 'bg-sky-50/70' : ''}
+                              >
+                                <td className="py-2 pr-3">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span
+                                      className="w-2 h-2 rounded-xs inline-block shrink-0"
+                                      style={{
+                                        backgroundColor: TRACE_COLORS[idx % TRACE_COLORS.length],
+                                      }}
+                                    />
+                                    {meta.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">{meta.tradeoffs}</div>
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.result.transmittedPowerW.toFixed(4)}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.result.bandwidthEstimateHz.toFixed(0)}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {entry.result.reconstructionCorrelation.toFixed(4)}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.result.reconstructionRmse.toFixed(4)}
+                                </td>
+                                <td className="py-2 pl-3 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setGenerationMethod(entry.generationMethod);
+                                        setLabView('single');
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium border ${
+                                        isSelected
+                                          ? 'bg-sky-600 border-sky-600 text-white'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3" />}
+                                      {isSelected ? 'Selected' : 'Select Method'}
+                                    </button>
+                                    {onUseInSystemSim && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setGenerationMethod(entry.generationMethod);
+                                          handleSendToEndToEnd(entry.generationMethod, demodulatorType);
+                                        }}
+                                        className="px-2 py-1 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800"
+                                      >
+                                        End-to-End →
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {compareFocus === 'demodulation' && demodComparison && (
+                <>
+                  <AudioPlayerBar
+                    signals={[
+                      { id: 'orig', label: 'Original m(t)', signal: demodComparison.message },
+                      ...demodComparison.entries
+                        .filter((e) => e.recovered !== null)
+                        .map((e) => ({
+                          id: e.demodulatorType,
+                          label: DEMODULATOR_CATALOG[e.demodulatorType].shortName,
+                          signal: e.recovered!,
+                        })),
+                    ]}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <SignalPlot
+                      title="Recovered Waveforms by Demodulator vs m(t)"
+                      subtitle="Every detector receives the exact same r(t) buffer"
+                      description="Compare ideal analytic envelope, physical Diode+RC peak detector, coherent LO mixer, Costas carrier recovery, or Hartley I/Q phasing side by side."
+                      xLabel="Time (s)"
+                      yLabel="Amplitude (V)"
+                      height={235}
+                      traces={[
+                        {
+                          id: 'orig_dm',
+                          label: 'Original m(t)',
+                          x: demodComparison.message.time,
+                          y: demodComparison.message.samples,
+                          color: '#0F172A',
+                          lineWidth: 2,
+                        },
+                        ...demodComparison.entries
+                          .filter((e) => e.recovered !== null)
+                          .map((entry, idx) => ({
+                            id: `dm_rec_${entry.demodulatorType}`,
+                            label: `${DEMODULATOR_CATALOG[entry.demodulatorType].shortName} (r=${entry.correlation?.toFixed(3)})`,
+                            x: entry.recovered!.time,
+                            y: entry.recovered!.samples,
+                            color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                            dashed: idx % 2 === 1,
+                            lineWidth: 1.7,
+                          })),
+                      ]}
+                    />
+
+                    <SignalPlot
+                      title="Instantaneous Reconstruction Error e(t) = m̂(t) − m(t)"
+                      subtitle="Closer to 0 V = higher detector accuracy"
+                      description="Reveals RC diagonal clipping, μ > 1 envelope distortion, LO phase attenuation, and Costas lock convergence."
+                      xLabel="Time (s)"
+                      yLabel="Error (V)"
+                      height={235}
+                      traces={demodComparison.entries
+                        .filter((e) => e.recovered !== null)
+                        .map((entry, idx) => ({
+                          id: `dm_err_${entry.demodulatorType}`,
+                          label: `${DEMODULATOR_CATALOG[entry.demodulatorType].shortName} Error`,
+                          x: demodComparison.message.time,
+                          y: entry.recovered!.samples.map(
+                            (v, i) => v - demodComparison.message.samples[i]
+                          ),
+                          color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                          lineWidth: 1.5,
+                        }))}
+                    />
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-lg p-4">
+                    <h3 className="text-sm font-semibold text-slate-900 mb-3">
+                      Select Your Preferred Demodulation Method
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-left">
+                            <th className="py-2 pr-3 font-medium">Demodulator Topology</th>
+                            <th className="py-2 px-2 font-medium text-right">Out SNR (dB)</th>
+                            <th className="py-2 px-2 font-medium text-right">Corr. r</th>
+                            <th className="py-2 px-2 font-medium text-right">RMSE (V)</th>
+                            <th className="py-2 pl-3 font-medium text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {demodComparison.entries.map((entry, idx) => {
+                            const meta = DEMODULATOR_CATALOG[entry.demodulatorType];
+                            const isSelected = demodulatorType === entry.demodulatorType;
+                            return (
+                              <tr
+                                key={entry.demodulatorType}
+                                className={isSelected ? 'bg-sky-50/70' : ''}
+                              >
+                                <td className="py-2 pr-3">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span
+                                      className="w-2 h-2 rounded-xs inline-block shrink-0"
+                                      style={{
+                                        backgroundColor: TRACE_COLORS[idx % TRACE_COLORS.length],
+                                      }}
+                                    />
+                                    {meta.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {entry.compatibility.warningNote ?? meta.synchronizationNeeds}
+                                  </div>
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.outputSnrDb !== null ? entry.outputSnrDb.toFixed(2) : '> 40'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {entry.correlation !== null ? entry.correlation.toFixed(4) : '—'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.rmse !== null ? entry.rmse.toFixed(4) : '—'}
+                                </td>
+                                <td className="py-2 pl-3 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDemodulatorType(entry.demodulatorType);
+                                        setLabView('single');
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium border ${
+                                        isSelected
+                                          ? 'bg-sky-600 border-sky-600 text-white'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3" />}
+                                      {isSelected ? 'Selected' : 'Select Method'}
+                                    </button>
+                                    {onUseInSystemSim && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDemodulatorType(entry.demodulatorType);
+                                          handleSendToEndToEnd(generationMethod, entry.demodulatorType);
+                                        }}
+                                        className="px-2 py-1 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800"
+                                      >
+                                        End-to-End →
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>

@@ -7,7 +7,11 @@ import {
 import { computeAnalyticSignal } from '../dsp/hilbert';
 import { compareSignals } from '../dsp/measurements';
 import { computeBesselSpectrumTable } from './fm';
-import type { PmSimulationResult, SignalData } from '../types/signal';
+import type {
+  ModulationGenerationMethod,
+  PmSimulationResult,
+  SignalData,
+} from '../types/signal';
 
 export interface PmSingleToneParams {
   carrierAmplitude: number; // Ac (V)
@@ -16,6 +20,8 @@ export interface PmSingleToneParams {
   phaseDeviationRad: number; // delta_theta = kp * Am (rad)
   samplingRate: number; // fs (Hz)
   duration: number; // seconds
+  generationMethod?: ModulationGenerationMethod;
+  armstrongMultiplierN?: number;
 }
 
 /**
@@ -28,6 +34,8 @@ export function modulatePmSignal(options: {
   carrierFrequency: number;
   phaseDeviationRad: number;
   message: SignalData;
+  generationMethod?: ModulationGenerationMethod;
+  armstrongMultiplierN?: number;
 }): {
   carrier: SignalData;
   modulated: SignalData;
@@ -35,7 +43,14 @@ export function modulatePmSignal(options: {
   instantaneousFrequency: SignalData;
   kp: number;
 } {
-  const { carrierAmplitude, carrierFrequency, phaseDeviationRad, message } = options;
+  const {
+    carrierAmplitude,
+    carrierFrequency,
+    phaseDeviationRad,
+    message,
+    generationMethod = 'direct_phase',
+    armstrongMultiplierN = 8,
+  } = options;
   const n = message.samples.length;
   const fs = message.samplingRate;
   const dt = 1 / fs;
@@ -71,9 +86,12 @@ export function modulatePmSignal(options: {
   const phaseDevSamples = new Array<number>(n);
   const instFreqSamples = new Array<number>(n);
   const twoPi = 2 * Math.PI;
+  const multN = Math.max(1, Math.round(armstrongMultiplierN));
+  const useIndirect = generationMethod === 'indirect_armstrong_pm';
 
   for (let i = 0; i < n; i++) {
-    const phiDev = kp * message.samples[i];
+    const rawPhi = kp * message.samples[i];
+    const phiDev = useIndirect ? multN * Math.atan2(rawPhi / multN, 1) : rawPhi;
     phaseDevSamples[i] = phiDev;
     modSamples[i] = carrierAmplitude * Math.cos(twoPi * carrierFrequency * message.time[i] + phiDev);
   }
@@ -93,9 +111,11 @@ export function modulatePmSignal(options: {
     samplingRate: fs,
     time: [...message.time],
     signalType: 'pm_modulated',
-    label: 'PM Modulated Signal',
+    label: useIndirect ? `PM Indirect (×${multN}) Signal` : 'PM Modulated Signal',
     unit: 'V',
     parameters: {
+      generationMethod: useIndirect ? 'indirect_armstrong_pm' : 'direct_phase',
+      armstrongMultiplierN: multN,
       carrierAmplitude,
       carrierFrequency,
       phaseDeviationRad,
@@ -242,12 +262,16 @@ export function runSingleTonePmSimulation(params: PmSingleToneParams): PmSimulat
     phaseDeviationRad,
     samplingRate,
     duration,
+    generationMethod = 'direct_phase',
+    armstrongMultiplierN = 8,
   } = params;
 
   const numSamples = validateSamplingAndDuration(samplingRate, duration);
   const time = createTimeAxis(numSamples, samplingRate);
   const equivalentFreqDeviationHz = phaseDeviationRad * messageFrequency;
   const carsonBandwidthHz = 2 * (equivalentFreqDeviationHz + messageFrequency);
+  const multN = Math.max(1, Math.round(armstrongMultiplierN));
+  const useIndirect = generationMethod === 'indirect_armstrong_pm';
 
   const messageAmplitude = 1;
   const message: SignalData = {
@@ -282,11 +306,14 @@ export function runSingleTonePmSimulation(params: PmSingleToneParams): PmSimulat
 
   for (let i = 0; i < numSamples; i++) {
     const t = time[i];
-    const phiDev = phaseDeviationRad * Math.cos(twoPiFm * t);
+    const rawPhi = phaseDeviationRad * Math.cos(twoPiFm * t);
+    const phiNb = rawPhi / multN;
+    const phiDev = useIndirect ? multN * Math.atan2(phiNb, 1) : rawPhi;
     phaseDevSamples[i] = phiDev;
     modSamples[i] = carrierAmplitude * Math.cos(twoPiFc * t + phiDev);
-    // d/dt [delta_theta * cos(2*pi*fm*t)] / (2*pi) = -delta_theta * fm * sin(2*pi*fm*t)
-    instFreqSamples[i] = carrierFrequency - equivalentFreqDeviationHz * Math.sin(twoPiFm * t);
+    instFreqSamples[i] =
+      carrierFrequency -
+      (equivalentFreqDeviationHz * Math.sin(twoPiFm * t)) / (useIndirect ? 1 + phiNb * phiNb : 1);
   }
 
   const modulated: SignalData = {
@@ -294,9 +321,11 @@ export function runSingleTonePmSimulation(params: PmSingleToneParams): PmSimulat
     samplingRate,
     time,
     signalType: 'pm_modulated',
-    label: 'PM Modulated Signal',
+    label: useIndirect ? `PM Indirect (×${multN}) Signal` : 'PM Modulated Signal',
     unit: 'V',
     parameters: {
+      generationMethod: useIndirect ? 'indirect_armstrong_pm' : 'direct_phase',
+      armstrongMultiplierN: multN,
       carrierAmplitude,
       carrierFrequency,
       messageFrequency,
@@ -370,6 +399,7 @@ export function runSingleTonePmSimulation(params: PmSingleToneParams): PmSimulat
   );
 
   return {
+    generationMethod: useIndirect ? 'indirect_armstrong_pm' : 'direct_phase',
     message,
     carrier,
     modulated,

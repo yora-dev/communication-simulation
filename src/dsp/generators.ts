@@ -1,4 +1,10 @@
-import type { SignalData, SignalStageType, ToneComponent } from '../types/signal';
+import type {
+  SignalCombineOp,
+  SignalData,
+  SignalStageType,
+  ToneComponent,
+  WaveformKind,
+} from '../types/signal';
 
 export const MAX_SAMPLES = 65536;
 
@@ -16,6 +22,22 @@ export interface BaseSignalParams {
 export interface RectPulseParams extends BaseSignalParams {
   dutyCycle: number; // 0 to 1 (e.g. 0.25 for 25%)
   polarity?: 'unipolar' | 'bipolar';
+}
+
+export interface SquareWaveParams extends BaseSignalParams {
+  dutyCycle?: number; // default 0.5
+  polarity?: 'unipolar' | 'bipolar'; // default 'bipolar'
+}
+
+export interface SawtoothParams extends BaseSignalParams {
+  slope?: 'rising' | 'falling'; // default 'rising'
+}
+
+export interface AnyWaveformParams extends BaseSignalParams {
+  waveform: WaveformKind;
+  dutyCycle?: number;
+  polarity?: 'unipolar' | 'bipolar';
+  sawtoothSlope?: 'rising' | 'falling';
 }
 
 export function validateSamplingAndDuration(samplingRate: number, duration: number): number {
@@ -116,6 +138,13 @@ export function generateCosine(params: BaseSignalParams): SignalData {
     signalType = 'carrier',
     label = 'Cosine Carrier',
   } = params;
+
+  if (!Number.isFinite(amplitude) || amplitude < 0) {
+    throw new Error(`Amplitude must be >= 0. Received: ${amplitude}`);
+  }
+  if (!Number.isFinite(frequency) || frequency < 0) {
+    throw new Error(`Frequency must be >= 0. Received: ${frequency}`);
+  }
 
   const numSamples = validateSamplingAndDuration(samplingRate, duration);
   const time = createTimeAxis(numSamples, samplingRate);
@@ -272,6 +301,188 @@ export function generateRectangularPulse(params: RectPulseParams): SignalData {
 }
 
 /**
+ * Generates a periodic square wave (default 50% duty cycle, bipolar -A to +A).
+ * At phaseDeg = 0, first half-cycle is +A + C and second half-cycle is -A + C (matching sgn(sin(2*pi*f*t))).
+ */
+export function generateSquareWave(params: SquareWaveParams): SignalData {
+  const {
+    amplitude,
+    frequency,
+    phaseDeg = 0,
+    dcOffset = 0,
+    dutyCycle = 0.5,
+    polarity = 'bipolar',
+    samplingRate,
+    duration,
+    signalType = 'square',
+    label = 'Square Wave',
+  } = params;
+
+  if (!Number.isFinite(amplitude) || amplitude < 0) {
+    throw new Error(`Amplitude must be >= 0. Received: ${amplitude}`);
+  }
+  if (!Number.isFinite(frequency) || frequency < 0) {
+    throw new Error(`Frequency must be >= 0. Received: ${frequency}`);
+  }
+  if (!Number.isFinite(dutyCycle) || dutyCycle <= 0 || dutyCycle > 1) {
+    throw new Error(`Duty cycle must be in (0, 1]. Received: ${dutyCycle}`);
+  }
+
+  const numSamples = validateSamplingAndDuration(samplingRate, duration);
+  const time = createTimeAxis(numSamples, samplingRate);
+  const samples = new Array<number>(numSamples);
+  const phaseCycles = phaseDeg / 360;
+  const lowVal = polarity === 'bipolar' ? -amplitude + dcOffset : dcOffset;
+  const highVal = amplitude + dcOffset;
+
+  for (let n = 0; n < numSamples; n++) {
+    const rawCycles = frequency * time[n] + phaseCycles;
+    let frac = rawCycles - Math.floor(rawCycles);
+    if (frac >= 1 - 1e-12) {
+      frac = 0;
+    }
+    samples[n] = frac < dutyCycle - 1e-12 ? highVal : lowVal;
+  }
+
+  return {
+    samples,
+    samplingRate,
+    time,
+    signalType,
+    label,
+    unit: 'V',
+    parameters: {
+      waveform: 'square',
+      amplitude,
+      frequency,
+      phaseDeg,
+      dcOffset,
+      dutyCycle,
+      polarity,
+      samplingRate,
+      duration,
+    },
+  };
+}
+
+/**
+ * Generates a periodic sawtooth wave:
+ * - rising: x(t) = A * (2 * ((f*t + phi/360) mod 1) - 1) + C  (ramps from -A+C to +A+C)
+ * - falling: x(t) = A * (1 - 2 * ((f*t + phi/360) mod 1)) + C (ramps from +A+C to -A+C)
+ */
+export function generateSawtooth(params: SawtoothParams): SignalData {
+  const {
+    amplitude,
+    frequency,
+    phaseDeg = 0,
+    dcOffset = 0,
+    slope = 'rising',
+    samplingRate,
+    duration,
+    signalType = 'sawtooth',
+    label = 'Sawtooth Wave',
+  } = params;
+
+  if (!Number.isFinite(amplitude) || amplitude < 0) {
+    throw new Error(`Amplitude must be >= 0. Received: ${amplitude}`);
+  }
+  if (!Number.isFinite(frequency) || frequency < 0) {
+    throw new Error(`Frequency must be >= 0. Received: ${frequency}`);
+  }
+
+  const numSamples = validateSamplingAndDuration(samplingRate, duration);
+  const time = createTimeAxis(numSamples, samplingRate);
+  const samples = new Array<number>(numSamples);
+  const phaseCycles = phaseDeg / 360;
+  const sign = slope === 'falling' ? -1 : 1;
+
+  for (let n = 0; n < numSamples; n++) {
+    const rawCycles = frequency * time[n] + phaseCycles;
+    let frac = rawCycles - Math.floor(rawCycles);
+    if (frac >= 1 - 1e-12) {
+      frac = 0;
+    }
+    samples[n] = sign * amplitude * (2 * frac - 1) + dcOffset;
+  }
+
+  return {
+    samples,
+    samplingRate,
+    time,
+    signalType,
+    label,
+    unit: 'V',
+    parameters: {
+      waveform: 'sawtooth',
+      amplitude,
+      frequency,
+      phaseDeg,
+      dcOffset,
+      slope,
+      samplingRate,
+      duration,
+    },
+  };
+}
+
+/**
+ * Unified waveform generator supporting sinusoid, cosine, square, sawtooth, triangular, and rectangular pulse.
+ */
+export function generateWaveformByKind(params: AnyWaveformParams): SignalData {
+  const {
+    waveform,
+    dutyCycle = 0.25,
+    polarity,
+    sawtoothSlope = 'rising',
+    ...base
+  } = params;
+
+  switch (waveform) {
+    case 'sinusoid':
+      return generateSinusoid({
+        ...base,
+        signalType: base.signalType ?? 'sinusoid',
+        label: base.label ?? 'Sine Wave',
+      });
+    case 'cosine':
+      return generateCosine({
+        ...base,
+        signalType: base.signalType ?? 'cosine',
+        label: base.label ?? 'Cosine Wave',
+      });
+    case 'square':
+      return generateSquareWave({
+        ...base,
+        dutyCycle: 0.5,
+        polarity: polarity ?? 'bipolar',
+        signalType: base.signalType ?? 'square',
+        label: base.label ?? 'Square Wave',
+      });
+    case 'sawtooth':
+      return generateSawtooth({
+        ...base,
+        slope: sawtoothSlope,
+        signalType: base.signalType ?? 'sawtooth',
+        label: base.label ?? 'Sawtooth Wave',
+      });
+    case 'triangular':
+      return generateTriangular({
+        ...base,
+        signalType: base.signalType ?? 'triangular',
+        label: base.label ?? 'Triangular Wave',
+      });
+    case 'rectangular_pulse':
+      return generateRectangularPulse({
+        ...base,
+        dutyCycle,
+        polarity: polarity ?? 'unipolar',
+        signalType: base.signalType ?? 'rectangular_pulse',
+        label: base.label ?? 'Rectangular Pulse',
+      });
+  }
+}
+
+/**
  * Adds multiple SignalData buffers without mutating inputs.
  * All signals must share sampling rate and length.
  */
@@ -281,8 +492,21 @@ export function addSignals(
   label = 'Combined Signal',
   signalType: SignalStageType = 'composite'
 ): SignalData {
+  return combineSignalsByOp(signals, 'add', dcOffset, label, signalType);
+}
+
+/**
+ * Combines multiple SignalData buffers using addition, subtraction, multiplication, or averaging.
+ */
+export function combineSignalsByOp(
+  signals: SignalData[],
+  operation: SignalCombineOp = 'add',
+  dcOffset = 0,
+  label = 'Combined Signal',
+  signalType: SignalStageType = 'composite'
+): SignalData {
   if (signals.length === 0) {
-    throw new Error('Cannot add an empty array of signals.');
+    throw new Error('Cannot combine an empty array of signals.');
   }
 
   const base = signals[0];
@@ -302,11 +526,28 @@ export function addSignals(
     }
   }
 
-  const samples = new Array<number>(nLen).fill(dcOffset);
-  for (const sig of signals) {
-    for (let n = 0; n < nLen; n++) {
-      samples[n] += sig.samples[n];
+  const samples = new Array<number>(nLen);
+  const count = signals.length;
+
+  for (let n = 0; n < nLen; n++) {
+    let acc = signals[0].samples[n];
+    if (operation === 'add' || operation === 'average') {
+      for (let i = 1; i < count; i++) {
+        acc += signals[i].samples[n];
+      }
+      if (operation === 'average') {
+        acc /= count;
+      }
+    } else if (operation === 'subtract') {
+      for (let i = 1; i < count; i++) {
+        acc -= signals[i].samples[n];
+      }
+    } else if (operation === 'multiply') {
+      for (let i = 1; i < count; i++) {
+        acc *= signals[i].samples[n];
+      }
     }
+    samples[n] = acc + dcOffset;
   }
 
   return {
@@ -317,7 +558,8 @@ export function addSignals(
     label,
     unit: base.unit,
     parameters: {
-      componentCount: signals.length,
+      componentCount: count,
+      combineOp: operation,
       dcOffset,
       samplingRate: fs,
       duration: nLen / fs,
@@ -325,15 +567,25 @@ export function addSignals(
   };
 }
 
+const WAVEFORM_SHORT_NAME: Record<WaveformKind, string> = {
+  sinusoid: 'Sin',
+  cosine: 'Cos',
+  square: 'Square',
+  sawtooth: 'Sawtooth',
+  triangular: 'Triangular',
+  rectangular_pulse: 'Rect Pulse',
+};
+
 /**
- * Convenience builder for multi-tone composite signal:
- * x(t) = sum_k A_k * sin(2*pi*f_k*t + phi_k) + C
+ * Generalized builder for multi-signal composition (supports mixed waveforms and algebraic operations):
+ * Default operation is 'add': x(t) = sum_k x_k(t) + C.
  */
 export function generateMultiTone(
   components: ToneComponent[],
   dcOffset: number,
   samplingRate: number,
-  duration: number
+  duration: number,
+  combineOp: SignalCombineOp = 'add'
 ): { combined: SignalData; individual: SignalData[] } {
   const active = components.filter((c) => c.enabled);
   const numSamples = validateSamplingAndDuration(samplingRate, duration);
@@ -348,25 +600,42 @@ export function generateMultiTone(
         signalType: 'composite',
         label: 'Combined Signal (DC only)',
         unit: 'V',
-        parameters: { dcOffset, samplingRate, duration, componentCount: 0 },
+        parameters: { dcOffset, samplingRate, duration, componentCount: 0, combineOp },
       },
       individual: [],
     };
   }
 
-  const individual = active.map((comp, idx) =>
-    generateSinusoid({
+  const individual = active.map((comp, idx) => {
+    const wf = comp.waveform ?? 'sinusoid';
+    return generateWaveformByKind({
+      waveform: wf,
       amplitude: comp.amplitude,
       frequency: comp.frequency,
       phaseDeg: comp.phaseDeg,
       dcOffset: 0,
+      dutyCycle: comp.dutyCycle ?? 0.25,
+      polarity: comp.polarity,
+      sawtoothSlope: comp.sawtoothSlope ?? 'rising',
       samplingRate,
       duration,
-      signalType: 'sinusoid',
-      label: `Tone ${idx + 1} (${comp.frequency} Hz)`,
-    })
-  );
+      label: `S${idx + 1}: ${WAVEFORM_SHORT_NAME[wf]} (${comp.frequency} Hz)`,
+    });
+  });
 
-  const combined = addSignals(individual, dcOffset, 'Combined Multi-Tone Signal', 'composite');
+  const opLabelMap: Record<SignalCombineOp, string> = {
+    add: 'Combined Sum Signal',
+    subtract: 'Combined Difference Signal',
+    multiply: 'Combined Product Signal',
+    average: 'Combined Average Signal',
+  };
+
+  const combined = combineSignalsByOp(
+    individual,
+    combineOp,
+    dcOffset,
+    opLabelMap[combineOp],
+    'composite'
+  );
   return { combined, individual };
 }

@@ -290,14 +290,15 @@ export function bandPassFilterZeroPhase(
   samples: number[],
   samplingRate: number,
   lowHz: number,
-  highHz: number
+  highHz: number,
+  transitionHz?: number
 ): number[] {
   const n = samples.length;
   if (n === 0) return [];
   const { re, im } = computeComplexFft(samples);
   const fLow = Math.max(0, lowHz);
   const fHigh = Math.min(samplingRate / 2, highHz);
-  const trans = Math.max(5, (fHigh - fLow) * 0.1);
+  const trans = transitionHz ?? Math.max(5, (fHigh - fLow) * 0.1);
 
   for (let k = 0; k < n; k++) {
     const freq = k <= n / 2 ? (k * samplingRate) / n : ((n - k) * samplingRate) / n;

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
+import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
 import {
   runDeltaModulation,
@@ -11,7 +12,7 @@ import {
   type QuantizerType,
   type SamplingWaveform,
 } from '../digital/samplingCoding';
-import type { ValidationMessage } from '../types/signal';
+import type { ValidationMessage, WaveformKind } from '../types/signal';
 
 type TabId = 'sampling' | 'pcm' | 'dpcm' | 'delta_mod';
 
@@ -20,6 +21,7 @@ export const SamplingCodingPage: React.FC = () => {
 
   // Shared / Sampling state
   const [waveform, setWaveform] = useState<SamplingWaveform>('sinusoid');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
   const [amplitude, setAmplitude] = useState(1.0);
   const [freqHz, setFreqHz] = useState(100);
   const [secondToneHz, setSecondToneHz] = useState(220);
@@ -39,6 +41,8 @@ export const SamplingCodingPage: React.FC = () => {
   const [dpcmRangeFactor, setDpcmRangeFactor] = useState(0.6);
 
   // Delta Mod state
+  const [dmWaveform, setDmWaveform] = useState<WaveformKind>('sinusoid');
+  const [dmDutyCycle, setDmDutyCycle] = useState(0.3);
   const [dmFs, setDmFs] = useState(2500);
   const [dmStep, setDmStep] = useState(0.3);
   const [dmFreq, setDmFreq] = useState(100);
@@ -46,6 +50,7 @@ export const SamplingCodingPage: React.FC = () => {
 
   const handleReset = () => {
     setWaveform('sinusoid');
+    setDutyCycle(0.3);
     setAmplitude(1.0);
     setFreqHz(100);
     setSecondToneHz(220);
@@ -59,6 +64,8 @@ export const SamplingCodingPage: React.FC = () => {
     setDpcmBits(3);
     setPredictorCoeff(0.92);
     setDpcmRangeFactor(0.6);
+    setDmWaveform('sinusoid');
+    setDmDutyCycle(0.3);
     setDmFs(2500);
     setDmStep(0.3);
     setDmFreq(100);
@@ -72,10 +79,11 @@ export const SamplingCodingPage: React.FC = () => {
         amplitude,
         frequencyHz: freqHz,
         secondToneHz,
+        dutyCycle,
         samplingRateHz,
         durationSec,
       }),
-    [waveform, amplitude, freqHz, secondToneHz, samplingRateHz, durationSec]
+    [waveform, dutyCycle, amplitude, freqHz, secondToneHz, samplingRateHz, durationSec]
   );
 
   const pcmResult = useMemo(
@@ -98,6 +106,7 @@ export const SamplingCodingPage: React.FC = () => {
       amplitude,
       frequencyHz: freqHz,
       secondToneHz,
+      dutyCycle,
       samplingRateHz: Math.max(samplingRateHz, freqHz * 16),
       durationSec,
     });
@@ -113,18 +122,20 @@ export const SamplingCodingPage: React.FC = () => {
         dpcmRangeFactor,
       }),
     };
-  }, [waveform, amplitude, freqHz, secondToneHz, samplingRateHz, durationSec, dpcmBits, predictorCoeff, vRef, dpcmRangeFactor]);
+  }, [waveform, dutyCycle, amplitude, freqHz, secondToneHz, samplingRateHz, durationSec, dpcmBits, predictorCoeff, vRef, dpcmRangeFactor]);
 
   const dmResult = useMemo(
     () =>
       runDeltaModulation({
+        waveform: dmWaveform,
+        dutyCycle: dmDutyCycle,
         amplitude: dmAmp,
         frequencyHz: dmFreq,
         samplingRateHz: dmFs,
         durationSec: 0.04,
         stepSizeDelta: dmStep,
       }),
-    [dmAmp, dmFreq, dmFs, dmStep]
+    [dmWaveform, dmDutyCycle, dmAmp, dmFreq, dmFs, dmStep]
   );
 
   const samplingMessages: ValidationMessage[] = [];
@@ -203,11 +214,21 @@ export const SamplingCodingPage: React.FC = () => {
               value={waveform}
               onChange={setWaveform}
               options={[
-                { value: 'sinusoid', label: 'Single-Tone Sinusoid' },
+                ...WAVEFORM_OPTIONS,
                 { value: 'multi_tone', label: 'Dual-Tone Composite Signal' },
-                { value: 'triangular', label: 'Triangular Waveform' },
               ]}
             />
+            {waveform === 'rectangular_pulse' && (
+              <SliderControl
+                label="Message Pulse Duty Cycle"
+                value={Math.round(dutyCycle * 100)}
+                min={10}
+                max={90}
+                step={5}
+                unit="%"
+                onChange={(v) => setDutyCycle(v / 100)}
+              />
+            )}
             <SliderControl
               label="Signal Amplitude (A_m)"
               value={amplitude}
@@ -803,6 +824,23 @@ export const SamplingCodingPage: React.FC = () => {
       {activeTab === 'delta_mod' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+            <SelectControl
+              label="Modulating Signal Type"
+              value={dmWaveform}
+              onChange={setDmWaveform}
+              options={WAVEFORM_OPTIONS}
+            />
+            {dmWaveform === 'rectangular_pulse' && (
+              <SliderControl
+                label="Message Pulse Duty Cycle"
+                value={Math.round(dmDutyCycle * 100)}
+                min={10}
+                max={90}
+                step={5}
+                unit="%"
+                onChange={(v) => setDmDutyCycle(v / 100)}
+              />
+            )}
             <SliderControl
               label="DM Sampling Rate (f_s)"
               value={dmFs}

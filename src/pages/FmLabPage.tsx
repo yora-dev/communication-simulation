@@ -1,18 +1,53 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, RotateCcw } from 'lucide-react';
+import { ArrowRight, Check, Download, GitCompare, RotateCcw } from 'lucide-react';
+import {
+  generateMessageByKind,
+  runDemodulationComparison,
+  runGenerationComparison,
+} from '../channel/endToEnd';
 import { AudioPlayerBar } from '../components/AudioPlayerBar';
-import { SliderControl, ValidationBanner } from '../components/ControlDeck';
+import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
+import {
+  ModulatingSourceDeck,
+  type MessageSourceKind,
+} from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
-import { runSingleToneFmSimulation } from '../modulation/fm';
+import { computeSingleSidedSpectrum, lowPassFilterZeroPhase } from '../dsp/fft';
+import { computeAnalyticSignal } from '../dsp/hilbert';
+import { compareSignals } from '../dsp/measurements';
+import {
+  validateAndDecodeAudioFile,
+  type DecodedAudioClip,
+} from '../media/audioPipeline';
+import { extractActiveAudioWindowForRf } from '../media/audioSnippet';
+import { demodulateByMethod } from '../modulation/demodulators';
+import { computeBesselSpectrumTable, modulateFmSignal } from '../modulation/fm';
+import {
+  DEMODULATOR_CATALOG,
+  GENERATION_METHOD_CATALOG,
+  getCompatibleDemodulators,
+  getGenerationMethodsForMod,
+} from '../modulation/registry';
+import type {
+  DemodulatorKind,
+  ModulationGenerationMethod,
+  WaveformKind,
+} from '../types/signal';
 import {
   exportExperimentJson,
   exportSignalsToCsv,
   exportSpectrumToCsv,
   validateSamplingParameters,
 } from '../utils/validation';
+import type { SystemSimPreset } from './SystemSimPage';
 
 export interface FmLabPreset {
+  waveform?: WaveformKind;
+  dutyCycle?: number;
+  generationMethod?: ModulationGenerationMethod;
+  armstrongMultiplierN?: number;
+  demodulatorType?: DemodulatorKind;
   carrierAmplitude?: number;
   carrierFrequency?: number;
   messageFrequency?: number;
@@ -21,7 +56,28 @@ export interface FmLabPreset {
   duration?: number;
 }
 
-export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset }) => {
+const TRACE_COLORS = ['#0284C7', '#D97706', '#059669', '#7C3AED'];
+
+export const FmLabPage: React.FC<{
+  preset?: FmLabPreset | null;
+  onUseInSystemSim?: (preset: SystemSimPreset) => void;
+}> = ({ preset, onUseInSystemSim }) => {
+  const [labView, setLabView] = useState<'single' | 'compare'>('single');
+  const [compareFocus, setCompareFocus] = useState<'generation' | 'demodulation'>('generation');
+
+  const [generationMethod, setGenerationMethod] =
+    useState<ModulationGenerationMethod>('direct_vco');
+  const [armstrongMultiplierN, setArmstrongMultiplierN] = useState(8);
+  const [demodulatorType, setDemodulatorType] = useState<DemodulatorKind>('fm_analytic_diff');
+  const [freqOffsetHz, setFreqOffsetHz] = useState(0);
+  const [pllLoopBwHz, setPllLoopBwHz] = useState(260);
+
+  const [sourceKind, setSourceKind] = useState<MessageSourceKind>('waveform');
+  const [waveform, setWaveform] = useState<WaveformKind>('cosine');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
+  const [audioClip, setAudioClip] = useState<DecodedAudioClip | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
   const [carrierAmplitude, setCarrierAmplitude] = useState(1.0);
   const [carrierFrequency, setCarrierFrequency] = useState(1500);
   const [messageFrequency, setMessageFrequency] = useState(100);
@@ -29,8 +85,20 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
   const [samplingRate, setSamplingRate] = useState(20000);
   const [duration, setDuration] = useState(0.1);
 
+  const [compareNoiseEnabled, setCompareNoiseEnabled] = useState(false);
+  const [compareSnrDb, setCompareSnrDb] = useState(16);
+
   useEffect(() => {
     if (!preset) return;
+    if (preset.waveform) {
+      setWaveform(preset.waveform);
+      setSourceKind('waveform');
+    }
+    if (preset.dutyCycle !== undefined) setDutyCycle(preset.dutyCycle);
+    if (preset.generationMethod) setGenerationMethod(preset.generationMethod);
+    if (preset.armstrongMultiplierN !== undefined)
+      setArmstrongMultiplierN(preset.armstrongMultiplierN);
+    if (preset.demodulatorType) setDemodulatorType(preset.demodulatorType);
     if (preset.carrierAmplitude !== undefined) setCarrierAmplitude(preset.carrierAmplitude);
     if (preset.carrierFrequency !== undefined) setCarrierFrequency(preset.carrierFrequency);
     if (preset.messageFrequency !== undefined) setMessageFrequency(preset.messageFrequency);
@@ -40,25 +108,108 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
     if (preset.duration !== undefined) setDuration(preset.duration);
   }, [preset]);
 
+  const availableGenMethods = useMemo(() => getGenerationMethodsForMod('fm'), []);
+  const availableDemodulators = useMemo(() => getCompatibleDemodulators('fm'), []);
+
+  const handleAudioFile = async (file: File | undefined) => {
+    if (!file) return;
+    setAudioError(null);
+    try {
+      const decoded = await validateAndDecodeAudioFile(file);
+      setAudioClip(decoded);
+      setSourceKind('audio');
+      if (carrierFrequency < 2500) setCarrierFrequency(3400);
+      if (samplingRate < 24000) setSamplingRate(24000);
+    } catch (err) {
+      setAudioError((err as Error).message || 'Could not decode audio file.');
+    }
+  };
+
   const handleReset = () => {
+    setLabView('single');
+    setCompareFocus('generation');
+    setSourceKind('waveform');
+    setWaveform('cosine');
+    setDutyCycle(0.3);
+    setAudioClip(null);
+    setAudioError(null);
+    setGenerationMethod('direct_vco');
+    setArmstrongMultiplierN(8);
+    setDemodulatorType('fm_analytic_diff');
+    setFreqOffsetHz(0);
+    setPllLoopBwHz(260);
     setCarrierAmplitude(1.0);
     setCarrierFrequency(1500);
     setMessageFrequency(100);
     setFrequencyDeviationHz(300);
     setSamplingRate(20000);
     setDuration(0.1);
+    setCompareNoiseEnabled(false);
+    setCompareSnrDb(16);
   };
 
-  const beta = messageFrequency > 0 ? frequencyDeviationHz / messageFrequency : 0;
+  const handleSendToEndToEnd = (
+    overrideGen?: ModulationGenerationMethod,
+    overrideDemod?: DemodulatorKind
+  ) => {
+    onUseInSystemSim?.({
+      waveform: sourceKind === 'waveform' ? waveform : 'sinusoid',
+      dutyCycle,
+      carrierAmplitude,
+      carrierFrequency,
+      messageFrequency,
+      modulationType: 'fm',
+      generationMethod: overrideGen ?? generationMethod,
+      armstrongMultiplierN,
+      demodulatorType: overrideDemod ?? demodulatorType,
+      fmFrequencyDeviationHz: frequencyDeviationHz,
+      freqOffsetHz,
+      pllLoopBwHz,
+      samplingRate,
+      duration,
+    });
+  };
+
+  const audioMessageWindow = useMemo(() => {
+    if (sourceKind !== 'audio' || !audioClip) return null;
+    const raw = extractActiveAudioWindowForRf(audioClip, samplingRate, duration);
+    const safeBw = Math.min(1200, Math.max(250, carrierFrequency * 0.35));
+    const bandlimited = lowPassFilterZeroPhase(raw.samples, samplingRate, safeBw, 150);
+    let peak = 0;
+    for (let i = 0; i < bandlimited.length; i++) {
+      const a = Math.abs(bandlimited[i]);
+      if (a > peak) peak = a;
+    }
+    const gain = peak > 1e-9 ? 1 / peak : 1;
+    return {
+      signal: {
+        ...raw,
+        samples: bandlimited.map((v) => v * gain),
+        label: `Audio (${audioClip.fileName})`,
+      },
+      bandwidthHz: safeBw,
+    };
+  }, [sourceKind, audioClip, samplingRate, duration, carrierFrequency]);
+
+  const isSingleTone = sourceKind === 'waveform' && (waveform === 'sinusoid' || waveform === 'cosine');
+  const effectiveMsgBw =
+    sourceKind === 'audio' && audioMessageWindow
+      ? audioMessageWindow.bandwidthHz
+      : isSingleTone
+        ? messageFrequency
+        : Math.min(carrierFrequency * 0.42, messageFrequency * 3);
+
+  const beta = effectiveMsgBw > 0 ? frequencyDeviationHz / effectiveMsgBw : 0;
 
   const validationIssues = useMemo(() => {
     const issues = validateSamplingParameters({
-      signalFreqHz: messageFrequency,
+      signalFreqHz:
+        sourceKind === 'audio' && audioMessageWindow ? audioMessageWindow.bandwidthHz : messageFrequency,
       carrierFreqHz: carrierFrequency,
       samplingRateHz: samplingRate,
       durationSec: duration,
     });
-    const carson = 2 * (frequencyDeviationHz + messageFrequency);
+    const carson = 2 * (frequencyDeviationHz + effectiveMsgBw);
     if (carrierFrequency + carson / 2 >= samplingRate / 2) {
       issues.push({
         severity: 'warning',
@@ -67,18 +218,154 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
       });
     }
     return issues;
-  }, [messageFrequency, carrierFrequency, frequencyDeviationHz, samplingRate, duration]);
+  }, [sourceKind, audioMessageWindow, messageFrequency, effectiveMsgBw, carrierFrequency, frequencyDeviationHz, samplingRate, duration]);
 
   const hasFatal = validationIssues.some((v) => v.severity === 'error');
 
   const result = useMemo(() => {
-    if (hasFatal) return null;
+    if (labView !== 'single' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
     try {
-      return runSingleToneFmSimulation({
+      const message =
+        sourceKind === 'audio' && audioMessageWindow
+          ? audioMessageWindow.signal
+          : generateMessageByKind({
+              waveform,
+              amplitude: 1.0,
+              frequency: messageFrequency,
+              dutyCycle,
+              samplingRate,
+              duration,
+            });
+      const numSamples = message.samples.length;
+      const carsonBandwidthHz = 2 * (frequencyDeviationHz + effectiveMsgBw);
+
+      const { carrier, modulated, instantaneousFrequency } = modulateFmSignal({
         carrierAmplitude,
         carrierFrequency,
-        messageFrequency,
         frequencyDeviationHz,
+        message,
+        generationMethod,
+        armstrongMultiplierN,
+      });
+
+      const { demodulated } = demodulateByMethod({
+        received: modulated,
+        modulationType: 'fm',
+        demodulatorType,
+        carrierFrequency,
+        carrierAmplitude,
+        amModulationIndex: 0.8,
+        fmFrequencyDeviationHz: frequencyDeviationHz,
+        pmPhaseDeviationRad: 2.0,
+        messageBandwidthHz: effectiveMsgBw,
+        targetMessagePeak: 1.0,
+        carsonBandwidthHz,
+        freqOffsetHz,
+        pllLoopBwHz,
+        enforceCompatibility: true,
+      });
+
+      const analyticMod = computeAnalyticSignal(modulated);
+      const margin = Math.max(2, Math.floor(numSamples * 0.05));
+      let envMax = -Infinity;
+      let envMin = Infinity;
+      let maxFreqDevMeasured = 0;
+
+      for (let i = margin; i < numSamples - margin; i++) {
+        const envVal = analyticMod.envelope.samples[i];
+        if (envVal > envMax) envMax = envVal;
+        if (envVal < envMin) envMin = envVal;
+        const dev = Math.abs(instantaneousFrequency.samples[i] - carrierFrequency);
+        if (dev > maxFreqDevMeasured) maxFreqDevMeasured = dev;
+      }
+
+      const cmp = compareSignals(
+        { ...message, samples: message.samples.slice(margin, numSamples - margin) },
+        { ...demodulated, samples: demodulated.samples.slice(margin, numSamples - margin) }
+      );
+
+      const toneBeta = messageFrequency > 0 ? frequencyDeviationHz / messageFrequency : 0;
+
+      return {
+        generationMethod,
+        demodulatorType,
+        message,
+        carrier,
+        modulated,
+        instantaneousFrequency,
+        demodulated,
+        messageSpectrum: computeSingleSidedSpectrum(message),
+        modulatedSpectrum: computeSingleSidedSpectrum(modulated),
+        demodulatedSpectrum: computeSingleSidedSpectrum(demodulated),
+        besselTable: computeBesselSpectrumTable(
+          toneBeta,
+          carrierAmplitude,
+          carrierFrequency,
+          messageFrequency
+        ),
+        theoretical: {
+          modulationIndexBeta: beta,
+          frequencyDeviationHz,
+          carsonBandwidthHz,
+          carrierPower: (carrierAmplitude * carrierAmplitude) / 2,
+          classification: beta < 0.5 ? 'Narrowband FM (β < 0.5)' : 'Wideband FM (β ≥ 0.5)',
+        },
+        measured: {
+          peakFreqDeviationHz: maxFreqDevMeasured,
+          envelopeRippleVpp: Math.max(0, envMax - envMin),
+          reconstructionCorrelation: cmp.correlation,
+          reconstructionRmse: cmp.rmse,
+        },
+      };
+    } catch {
+      return null;
+    }
+  }, [
+    labView,
+    hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    effectiveMsgBw,
+    beta,
+    carrierAmplitude,
+    carrierFrequency,
+    messageFrequency,
+    frequencyDeviationHz,
+    samplingRate,
+    duration,
+    generationMethod,
+    armstrongMultiplierN,
+    demodulatorType,
+    freqOffsetHz,
+    pllLoopBwHz,
+  ]);
+
+  const genComparison = useMemo(() => {
+    if (labView !== 'compare' || compareFocus !== 'generation' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
+    try {
+      return runGenerationComparison({
+        modulationType: 'fm',
+        generationMethods: availableGenMethods.map((g) => g.id),
+        demodulatorType,
+        armstrongMultiplierN,
+        waveform,
+        messageAmplitude: 1.0,
+        messageFrequency,
+        dutyCycle,
+        customMessage: audioMessageWindow?.signal,
+        customMessageBandwidthHz: audioMessageWindow?.bandwidthHz,
+        carrierAmplitude,
+        carrierFrequency,
+        amModulationIndex: 0.8,
+        fmFrequencyDeviationHz: frequencyDeviationHz,
+        attenuationDb: 0,
+        snrDb: compareSnrDb,
+        noiseEnabled: compareNoiseEnabled,
+        seed: 101,
         samplingRate,
         duration,
       });
@@ -86,13 +373,80 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
       return null;
     }
   }, [
+    labView,
+    compareFocus,
     hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    availableGenMethods,
+    demodulatorType,
+    armstrongMultiplierN,
+    messageFrequency,
     carrierAmplitude,
     carrierFrequency,
-    messageFrequency,
     frequencyDeviationHz,
+    compareSnrDb,
+    compareNoiseEnabled,
     samplingRate,
     duration,
+  ]);
+
+  const demodComparison = useMemo(() => {
+    if (labView !== 'compare' || compareFocus !== 'demodulation' || hasFatal) return null;
+    if (sourceKind === 'audio' && !audioMessageWindow) return null;
+    try {
+      return runDemodulationComparison({
+        modulationType: 'fm',
+        generationMethod,
+        armstrongMultiplierN,
+        demodulators: availableDemodulators.map((d) => d.id),
+        waveform,
+        messageAmplitude: 1.0,
+        messageFrequency,
+        dutyCycle,
+        customMessage: audioMessageWindow?.signal,
+        customMessageBandwidthHz: audioMessageWindow?.bandwidthHz,
+        carrierAmplitude,
+        carrierFrequency,
+        amModulationIndex: 0.8,
+        fmFrequencyDeviationHz: frequencyDeviationHz,
+        attenuationDb: 0,
+        snrDb: compareSnrDb,
+        noiseEnabled: compareNoiseEnabled,
+        seed: 101,
+        samplingRate,
+        duration,
+        freqOffsetHz,
+        pllLoopBwHz,
+        lpfCutoffFactor: 1.0,
+        agcEnabled: true,
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    labView,
+    compareFocus,
+    hasFatal,
+    sourceKind,
+    waveform,
+    dutyCycle,
+    audioMessageWindow,
+    generationMethod,
+    armstrongMultiplierN,
+    availableDemodulators,
+    messageFrequency,
+    carrierAmplitude,
+    carrierFrequency,
+    frequencyDeviationHz,
+    compareSnrDb,
+    compareNoiseEnabled,
+    samplingRate,
+    duration,
+    freqOffsetHz,
+    pllLoopBwHz,
   ]);
 
   // Build theoretical Bessel sideband line overlay across [fc - N*fm, fc + N*fm]
@@ -112,37 +466,136 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
     return { x: pts.map((p) => p.f), y: pts.map((p) => p.a) };
   }, [result, carrierFrequency, samplingRate]);
 
+  const activeGenMeta = GENERATION_METHOD_CATALOG[generationMethod];
+  const activeDemodMeta = DEMODULATOR_CATALOG[demodulatorType];
+  const showArmstrongCtrl =
+    generationMethod === 'indirect_armstrong' ||
+    (labView === 'compare' && compareFocus === 'generation');
+  const showPllCtrl =
+    demodulatorType === 'fm_pll' ||
+    (labView === 'compare' && compareFocus === 'demodulation');
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Module 3: FM Modulation & Demodulation</h1>
+          <h1 className="text-lg font-bold text-slate-900">Module 3: FM Modulation &amp; Demodulation</h1>
           <p className="text-xs text-slate-500">
-            Single-tone FM · Frequency deviation Δf · Modulation index β · Bessel J_n(β) spectrum ·
-            Carson’s rule · Analytic FM demodulation
+            Select &amp; compare Direct VCO vs Armstrong ×N FM generation and Discriminator,
+            Quadrature &amp; PLL detectors
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleReset}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+            <button
+              type="button"
+              onClick={() => setLabView('single')}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                labView === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Single Method
+            </button>
+            <button
+              type="button"
+              onClick={() => setLabView('compare')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                labView === 'compare' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              Compare Methods
+            </button>
+          </div>
+
+          {onUseInSystemSim && (
+            <button
+              type="button"
+              onClick={() => handleSendToEndToEnd()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-md whitespace-nowrap shrink-0"
+            >
+              Use in End-to-End Link
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
       </div>
 
       <ValidationBanner messages={validationIssues} />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+          <ModulatingSourceDeck
+            sourceKind={sourceKind}
+            onSourceKindChange={setSourceKind}
+            waveform={waveform}
+            onWaveformChange={setWaveform}
+            dutyCycle={dutyCycle}
+            onDutyCycleChange={setDutyCycle}
+            messageFrequency={messageFrequency}
+            onMessageFrequencyChange={setMessageFrequency}
+            minFreq={20}
+            maxFreq={400}
+            stepFreq={10}
+            audioClip={audioClip}
+            audioError={audioError}
+            audioBandHz={audioMessageWindow?.bandwidthHz}
+            onAudioFileSelected={handleAudioFile}
+          />
+
+          <SelectControl
+            label="Generation Method (Tx Circuit)"
+            value={generationMethod}
+            onChange={setGenerationMethod}
+            options={availableGenMethods.map((g) => ({
+              value: g.id,
+              label: g.name,
+            }))}
+            hint={activeGenMeta.circuitTopology}
+          />
+
+          {showArmstrongCtrl && (
+            <SliderControl
+              label="Armstrong Frequency Multiplier (N)"
+              value={armstrongMultiplierN}
+              min={1}
+              max={16}
+              step={1}
+              unit="×"
+              onChange={setArmstrongMultiplierN}
+              hint={`NBFM β_NB = β/N = ${(beta / armstrongMultiplierN).toFixed(3)} rad (${beta / armstrongMultiplierN <= 0.35 ? 'linear small-angle' : 'shows arctan compression'})`}
+            />
+          )}
+
+          <SelectControl
+            label="Demodulation Method (Rx Detector)"
+            value={demodulatorType}
+            onChange={setDemodulatorType}
+            options={availableDemodulators.map((d) => ({
+              value: d.id,
+              label: d.name,
+            }))}
+            hint={activeDemodMeta.synchronizationNeeds}
+          />
+
           <div className="p-2.5 rounded-md bg-slate-50 border border-slate-200 text-xs">
             <div className="font-mono text-slate-800 font-medium">
-              s(t) = A_c cos[2πf_c t + β sin(2πf_m t)]
+              {isSingleTone
+                ? 's(t) = A_c cos[2πf_c t + β sin(2πf_m t)]'
+                : 's(t) = A_c cos[2πf_c t + 2πk_f ∫ m(τ)dτ]'}
             </div>
             <div className="text-slate-500 mt-1">
-              {result?.theoretical.classification ?? '—'} · β = Δf / f_m ={' '}
+              {beta < 0.5 ? 'Narrowband FM (β < 0.5)' : 'Wideband FM (β ≥ 0.5)'} · β = Δf / W ={' '}
               <span className="font-mono font-semibold text-slate-900">{beta.toFixed(2)}</span>
             </div>
           </div>
@@ -157,23 +610,14 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
             onChange={setFrequencyDeviationHz}
           />
           <SliderControl
-            label="Modulation Index (β = Δf / f_m)"
+            label="Modulation Index (β = Δf / W)"
             value={Number(beta.toFixed(2))}
             min={0.1}
             max={10}
             step={0.1}
             unit="rad"
-            onChange={(newBeta) => setFrequencyDeviationHz(Math.round(newBeta * messageFrequency))}
-            hint="Adjusting β updates Δf = β · f_m automatically."
-          />
-          <SliderControl
-            label="Message Frequency (f_m)"
-            value={messageFrequency}
-            min={20}
-            max={400}
-            step={10}
-            unit="Hz"
-            onChange={setMessageFrequency}
+            onChange={(newBeta) => setFrequencyDeviationHz(Math.round(newBeta * effectiveMsgBw))}
+            hint="Adjusting β updates Δf = β · W automatically."
           />
           <SliderControl
             label="Carrier Frequency (f_c)"
@@ -193,6 +637,55 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
             unit="V"
             onChange={setCarrierAmplitude}
           />
+
+          {showPllCtrl && (
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="text-xs font-semibold text-slate-800">PLL Receiver Tuning</div>
+              <SliderControl
+                label="VCO Initial Offset (Δf_LO)"
+                value={freqOffsetHz}
+                min={-40}
+                max={40}
+                step={2}
+                unit="Hz"
+                onChange={setFreqOffsetHz}
+              />
+              <SliderControl
+                label="PLL Loop Bandwidth"
+                value={pllLoopBwHz}
+                min={60}
+                max={600}
+                step={20}
+                unit="Hz"
+                onChange={setPllLoopBwHz}
+              />
+            </div>
+          )}
+
+          {labView === 'compare' && (
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-800">Comparison Channel</div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={compareNoiseEnabled}
+                  onChange={(e) => setCompareNoiseEnabled(e.target.checked)}
+                />
+                Add AWGN Channel Noise for Robustness Test
+              </label>
+              {compareNoiseEnabled && (
+                <SliderControl
+                  label="Test Channel SNR"
+                  value={compareSnrDb}
+                  min={2}
+                  max={30}
+                  step={1}
+                  unit="dB"
+                  onChange={setCompareSnrDb}
+                />
+              )}
+            </div>
+          )}
 
           <div className="pt-3 border-t border-slate-200 space-y-3">
             <SliderControl
@@ -215,14 +708,13 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
             />
           </div>
 
-          <div className="p-3 rounded-md border border-slate-200 bg-slate-50 text-xs text-slate-700 leading-relaxed">
-            <strong>Constant Envelope Property:</strong> Ideal FM maintains constant peak amplitude{' '}
-            <span className="font-mono">A_c = {carrierAmplitude.toFixed(2)} V</span> while encoding
-            the message inside instantaneous frequency{' '}
-            <span className="font-mono">f_i(t) = f_c + Δf·m(t)</span>.
+          <div className="p-3 rounded-md border border-slate-200 bg-slate-50 text-xs text-slate-700 leading-relaxed space-y-1.5">
+            <div className="font-semibold text-slate-900">{activeGenMeta.name}</div>
+            <p className="font-mono text-[11px]">{activeGenMeta.equation}</p>
+            <p>{activeGenMeta.theorySummary}</p>
           </div>
 
-          {result && (
+          {labView === 'single' && result && (
             <div className="pt-2 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -251,6 +743,8 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 type="button"
                 onClick={() =>
                   exportExperimentJson('fm_results.json', {
+                    generationMethod,
+                    demodulatorType,
                     theoretical: result.theoretical,
                     measured: result.measured,
                     besselTable: result.besselTable,
@@ -266,8 +760,26 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
         </div>
 
         <div className="xl:col-span-8 space-y-4">
-          {result && (
+          {labView === 'single' && result && (
             <>
+              <div className="bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-slate-700">
+                  <span className="font-semibold text-slate-900">Active FM Chain:</span>{' '}
+                  <span className="font-medium text-sky-700">
+                    {activeGenMeta.name}
+                    {generationMethod === 'indirect_armstrong' ? ` (×${armstrongMultiplierN})` : ''}
+                  </span>{' '}
+                  → <span className="font-medium text-emerald-700">{activeDemodMeta.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLabView('compare')}
+                  className="text-xs font-medium text-sky-700 hover:text-sky-900 whitespace-nowrap"
+                >
+                  Compare FM Tx / Rx methods →
+                </button>
+              </div>
+
               <AudioPlayerBar
                 signals={[
                   { id: 'msg', label: 'Message m(t)', signal: result.message },
@@ -279,15 +791,17 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <SignalPlot
                   title="FM Modulated Waveform (Constant Envelope)"
-                  subtitle="Notice frequency compression on positive peaks and expansion on negative troughs"
-                  description={`Shows s(t) = Ac cos[2πfct + β sin(2πfmt)] with constant peak amplitude ${carrierAmplitude.toFixed(2)} V. Information is carried solely in zero-crossing spacing rather than amplitude height.`}
+                  subtitle={`${activeGenMeta.shortName} · ${result.message.label} · Constant ${carrierAmplitude.toFixed(2)} V`}
+                  description="Shows FM passband s(t) with constant peak amplitude. Information is carried solely in zero-crossing spacing."
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
-                  defaultXRange={[0, Math.min(duration, 2 / messageFrequency)]}
+                  defaultXRange={
+                    sourceKind === 'audio' ? [0, duration] : [0, Math.min(duration, 2 / messageFrequency)]
+                  }
                   traces={[
                     {
                       id: 'fm',
-                      label: 'FM Waveform s(t)',
+                      label: result.modulated.label,
                       x: result.modulated.time,
                       y: result.modulated.samples,
                       color: '#0284C7',
@@ -300,15 +814,23 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="Instantaneous Frequency f_i(t)"
                   subtitle={`f_c = ${carrierFrequency} Hz ± Δf = ${frequencyDeviationHz} Hz`}
-                  description={`Tracks the carrier frequency swinging symmetrically around fc = ${carrierFrequency} Hz between ${carrierFrequency - frequencyDeviationHz} Hz and ${carrierFrequency + frequencyDeviationHz} Hz in direct proportion to m(t).`}
+                  description={
+                    generationMethod === 'indirect_armstrong'
+                      ? `Shows Armstrong instantaneous frequency around fc = ${carrierFrequency} Hz including 1/(1 + φ_NB²) compression if β/N is large.`
+                      : `Tracks carrier frequency swinging proportionally to m(t) within [${carrierFrequency - frequencyDeviationHz}, ${carrierFrequency + frequencyDeviationHz}] Hz.`
+                  }
                   xLabel="Time (s)"
                   yLabel="Frequency (Hz)"
                   yZeroLine={false}
-                  defaultXRange={[0, Math.min(duration, 2.5 / messageFrequency)]}
+                  defaultXRange={
+                    sourceKind === 'audio'
+                      ? [0, duration]
+                      : [0, Math.min(duration, 2.5 / messageFrequency)]
+                  }
                   traces={[
                     {
                       id: 'fi',
-                      label: 'f_i(t) = f_c + Δf cos(2πf_mt)',
+                      label: 'f_i(t)',
                       x: result.instantaneousFrequency.time,
                       y: result.instantaneousFrequency.samples,
                       color: '#D97706',
@@ -323,7 +845,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                 <SignalPlot
                   title="FM Spectrum vs Theoretical Bessel Sidebands"
                   subtitle={`Carson’s Rule B_T = 2(Δf + f_m) = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`}
-                  description="Overlays the numerical FFT (black) with theoretical Bessel sideband stems Ac|Jn(β)| (red) at fc ± n·fm. Notice how higher β spreads energy across more sidebands and can null the carrier near β ≈ 2.405."
+                  description="Overlays the numerical FFT (black) with theoretical Bessel sideband stems Ac|Jn(β)| (red) at fc ± n·fm."
                   xLabel="Frequency (Hz)"
                   yLabel="Magnitude (V)"
                   defaultXRange={[
@@ -357,8 +879,8 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
 
                 <SignalPlot
                   title="Original vs FM Demodulated Message"
-                  subtitle={`Correlation r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
-                  description="Compares the original message m(t) against the output recovered by unwrapping the analytic signal phase, differentiating to estimate fi(t), subtracting fc, and low-pass filtering."
+                  subtitle={`${activeDemodMeta.shortName} · r = ${result.measured.reconstructionCorrelation.toFixed(4)} · RMSE = ${result.measured.reconstructionRmse.toFixed(4)} V`}
+                  description={activeDemodMeta.theorySummary}
                   xLabel="Time (s)"
                   yLabel="Amplitude (V)"
                   traces={[
@@ -372,7 +894,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                     },
                     {
                       id: 'dem',
-                      label: 'FM Demodulated m̂(t)',
+                      label: `${activeDemodMeta.shortName} m̂(t)`,
                       x: result.demodulated.time,
                       y: result.demodulated.samples,
                       color: '#059669',
@@ -402,7 +924,7 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                     {
                       label: 'Carson’s Rule Bandwidth (B_T)',
                       theoretical: `${result.theoretical.carsonBandwidthHz.toFixed(1)} Hz`,
-                      measured: `2(${frequencyDeviationHz} + ${messageFrequency}) = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`,
+                      measured: `2(${frequencyDeviationHz} + ${effectiveMsgBw.toFixed(0)}) = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`,
                     },
                     {
                       label: 'Envelope Ripple (Constant-Envelope Check)',
@@ -422,14 +944,15 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                   ]}
                 />
 
-                {/* Bessel-Spectrum Explorer Table */}
                 <div className="bg-white border border-slate-200 rounded-lg p-4">
                   <h3 className="text-sm font-semibold text-slate-900 mb-1">
-                    Bessel-Spectrum Explorer: J_n(β = {beta.toFixed(2)})
+                    Bessel-Spectrum Explorer{!isSingleTone ? ' (Single-Tone Reference)' : ''}: J_n(β ={' '}
+                    {(messageFrequency > 0 ? frequencyDeviationHz / messageFrequency : 0).toFixed(2)})
                   </h3>
                   <p className="text-[11px] text-slate-500 mb-2.5">
-                    Analytical infinite-signal line amplitudes A_c|J_n(β)| vs finite-observation FFT
-                    bins (subject to Δf = 1/T_obs = {(1 / duration).toFixed(1)} Hz).
+                    {isSingleTone
+                      ? `Analytical infinite-signal line amplitudes A_c|J_n(β)| vs finite-observation FFT bins (Δf = 1/T_obs = ${(1 / duration).toFixed(1)} Hz).`
+                      : `Reference Bessel lines shown for a pure tone at f_m = ${messageFrequency} Hz; complex/harmonic waveforms spread energy across sums and differences of harmonics.`}
                   </p>
                   <div className="max-h-[260px] overflow-y-auto">
                     <table className="w-full text-xs font-mono tabular-nums">
@@ -463,6 +986,352 @@ export const FmLabPage: React.FC<{ preset?: FmLabPreset | null }> = ({ preset })
                   </div>
                 </div>
               </div>
+            </>
+          )}
+
+          {labView === 'compare' && (
+            <>
+              <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-700">
+                  <span className="font-semibold text-slate-900">FM Method Comparison:</span>{' '}
+                  {compareFocus === 'generation'
+                    ? `Comparing Direct VCO vs Indirect Armstrong (×${armstrongMultiplierN}) on identical Δf = ${frequencyDeviationHz} Hz.`
+                    : `Comparing all ${availableDemodulators.length} FM detectors on the identical received signal from ${activeGenMeta.shortName}.`}
+                </div>
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setCompareFocus('generation')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
+                      compareFocus === 'generation'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Compare Generation ({availableGenMethods.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompareFocus('demodulation')}
+                    className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap ${
+                      compareFocus === 'demodulation'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Compare Demodulation ({availableDemodulators.length})
+                  </button>
+                </div>
+              </div>
+
+              {compareFocus === 'generation' && genComparison && (
+                <>
+                  <AudioPlayerBar
+                    signals={[
+                      { id: 'orig', label: 'Original m(t)', signal: genComparison.message },
+                      ...genComparison.entries.map((e) => ({
+                        id: e.generationMethod,
+                        label: `${GENERATION_METHOD_CATALOG[e.generationMethod].shortName} Recovered`,
+                        signal: e.result.recovered,
+                      })),
+                    ]}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <SignalPlot
+                      title="Tx Spectra: Direct VCO vs Armstrong ×N"
+                      subtitle={`β = ${beta.toFixed(2)} · β_NB = ${(beta / armstrongMultiplierN).toFixed(3)} rad`}
+                      description="Compares sideband distribution between direct frequency modulation and Armstrong indirect synthesis. Lower N raises β/N and introduces odd-harmonic arctan distortion."
+                      xLabel="Frequency (Hz)"
+                      yLabel="Magnitude (V)"
+                      defaultXRange={[
+                        Math.max(0, carrierFrequency - 2 * (frequencyDeviationHz + messageFrequency)),
+                        Math.min(
+                          samplingRate / 2,
+                          carrierFrequency + 2 * (frequencyDeviationHz + messageFrequency)
+                        ),
+                      ]}
+                      height={235}
+                      traces={genComparison.entries.map((entry, idx) => ({
+                        id: `fm_gen_sp_${entry.generationMethod}`,
+                        label: GENERATION_METHOD_CATALOG[entry.generationMethod].shortName,
+                        x: entry.result.transmittedSpectrum.frequencies,
+                        y: entry.result.transmittedSpectrum.magnitudes,
+                        color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                        lineWidth: 1.6,
+                      }))}
+                    />
+
+                    <SignalPlot
+                      title="Recovered Message: Direct VCO vs Armstrong"
+                      subtitle={`Demodulated via ${activeDemodMeta.shortName}`}
+                      description="Try setting Multiplier N = 2 vs N = 12 with high Δf to see how small-angle approximation nonlinearity affects the recovered waveform."
+                      xLabel="Time (s)"
+                      yLabel="Amplitude (V)"
+                      height={235}
+                      traces={[
+                        {
+                          id: 'orig_fm_g',
+                          label: 'Original m(t)',
+                          x: genComparison.message.time,
+                          y: genComparison.message.samples,
+                          color: '#0F172A',
+                          lineWidth: 2,
+                        },
+                        ...genComparison.entries.map((entry, idx) => ({
+                          id: `fm_gen_rec_${entry.generationMethod}`,
+                          label: `${GENERATION_METHOD_CATALOG[entry.generationMethod].shortName} (r=${entry.result.reconstructionCorrelation.toFixed(4)})`,
+                          x: entry.result.recovered.time,
+                          y: entry.result.recovered.samples,
+                          color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                          dashed: idx % 2 === 1,
+                          lineWidth: 1.7,
+                        })),
+                      ]}
+                    />
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-lg p-4">
+                    <h3 className="text-sm font-semibold text-slate-900 mb-3">
+                      Select Your Preferred FM Generation Method
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-left">
+                            <th className="py-2 pr-3 font-medium">FM Generation Method</th>
+                            <th className="py-2 px-2 font-medium text-right">Carson BW (Hz)</th>
+                            <th className="py-2 px-2 font-medium text-right">Corr. r</th>
+                            <th className="py-2 px-2 font-medium text-right">RMSE (V)</th>
+                            <th className="py-2 pl-3 font-medium text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {genComparison.entries.map((entry, idx) => {
+                            const meta = GENERATION_METHOD_CATALOG[entry.generationMethod];
+                            const isSelected = generationMethod === entry.generationMethod;
+                            return (
+                              <tr
+                                key={entry.generationMethod}
+                                className={isSelected ? 'bg-sky-50/70' : ''}
+                              >
+                                <td className="py-2 pr-3">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span
+                                      className="w-2 h-2 rounded-xs inline-block shrink-0"
+                                      style={{
+                                        backgroundColor: TRACE_COLORS[idx % TRACE_COLORS.length],
+                                      }}
+                                    />
+                                    {meta.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">{meta.tradeoffs}</div>
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.result.bandwidthEstimateHz.toFixed(0)}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {entry.result.reconstructionCorrelation.toFixed(4)}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.result.reconstructionRmse.toFixed(4)}
+                                </td>
+                                <td className="py-2 pl-3 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setGenerationMethod(entry.generationMethod);
+                                        setLabView('single');
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium border ${
+                                        isSelected
+                                          ? 'bg-sky-600 border-sky-600 text-white'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3" />}
+                                      {isSelected ? 'Selected' : 'Select Method'}
+                                    </button>
+                                    {onUseInSystemSim && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setGenerationMethod(entry.generationMethod);
+                                          handleSendToEndToEnd(entry.generationMethod, demodulatorType);
+                                        }}
+                                        className="px-2 py-1 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800"
+                                      >
+                                        End-to-End →
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {compareFocus === 'demodulation' && demodComparison && (
+                <>
+                  <AudioPlayerBar
+                    signals={[
+                      { id: 'orig', label: 'Original m(t)', signal: demodComparison.message },
+                      ...demodComparison.entries
+                        .filter((e) => e.recovered !== null)
+                        .map((e) => ({
+                          id: e.demodulatorType,
+                          label: DEMODULATOR_CATALOG[e.demodulatorType].shortName,
+                          signal: e.recovered!,
+                        })),
+                    ]}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <SignalPlot
+                      title="Recovered Waveforms: Discriminator vs Quadrature vs PLL"
+                      subtitle="All 3 detectors share the identical received r(t) buffer"
+                      description="Compare FM Phase-Derivative Discriminator, Limiter + Quadrature Coincidence, and 2nd-Order PLL side by side."
+                      xLabel="Time (s)"
+                      yLabel="Amplitude (V)"
+                      height={235}
+                      traces={[
+                        {
+                          id: 'orig_fm_d',
+                          label: 'Original m(t)',
+                          x: demodComparison.message.time,
+                          y: demodComparison.message.samples,
+                          color: '#0F172A',
+                          lineWidth: 2,
+                        },
+                        ...demodComparison.entries
+                          .filter((e) => e.recovered !== null)
+                          .map((entry, idx) => ({
+                            id: `fm_dm_rec_${entry.demodulatorType}`,
+                            label: `${DEMODULATOR_CATALOG[entry.demodulatorType].shortName} (r=${entry.correlation?.toFixed(3)})`,
+                            x: entry.recovered!.time,
+                            y: entry.recovered!.samples,
+                            color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                            dashed: idx % 2 === 1,
+                            lineWidth: 1.7,
+                          })),
+                      ]}
+                    />
+
+                    <SignalPlot
+                      title="Instantaneous Reconstruction Error e(t)"
+                      subtitle="Highlights PLL lock-in transient and noise floor differences"
+                      description="Displays m̂(t) − m(t) for each FM detector so loop transients and harmonic residuals are clearly visible."
+                      xLabel="Time (s)"
+                      yLabel="Error (V)"
+                      height={235}
+                      traces={demodComparison.entries
+                        .filter((e) => e.recovered !== null)
+                        .map((entry, idx) => ({
+                          id: `fm_dm_err_${entry.demodulatorType}`,
+                          label: `${DEMODULATOR_CATALOG[entry.demodulatorType].shortName} Error`,
+                          x: demodComparison.message.time,
+                          y: entry.recovered!.samples.map(
+                            (v, i) => v - demodComparison.message.samples[i]
+                          ),
+                          color: TRACE_COLORS[idx % TRACE_COLORS.length],
+                          lineWidth: 1.5,
+                        }))}
+                    />
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-lg p-4">
+                    <h3 className="text-sm font-semibold text-slate-900 mb-3">
+                      Select Your Preferred FM Demodulation Method
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 text-left">
+                            <th className="py-2 pr-3 font-medium">FM Demodulator Topology</th>
+                            <th className="py-2 px-2 font-medium text-right">Out SNR (dB)</th>
+                            <th className="py-2 px-2 font-medium text-right">Corr. r</th>
+                            <th className="py-2 px-2 font-medium text-right">RMSE (V)</th>
+                            <th className="py-2 pl-3 font-medium text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {demodComparison.entries.map((entry, idx) => {
+                            const meta = DEMODULATOR_CATALOG[entry.demodulatorType];
+                            const isSelected = demodulatorType === entry.demodulatorType;
+                            return (
+                              <tr
+                                key={entry.demodulatorType}
+                                className={isSelected ? 'bg-sky-50/70' : ''}
+                              >
+                                <td className="py-2 pr-3">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span
+                                      className="w-2 h-2 rounded-xs inline-block shrink-0"
+                                      style={{
+                                        backgroundColor: TRACE_COLORS[idx % TRACE_COLORS.length],
+                                      }}
+                                    />
+                                    {meta.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {meta.synchronizationNeeds}
+                                  </div>
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.outputSnrDb !== null ? entry.outputSnrDb.toFixed(2) : '> 40'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {entry.correlation !== null ? entry.correlation.toFixed(4) : '—'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                  {entry.rmse !== null ? entry.rmse.toFixed(4) : '—'}
+                                </td>
+                                <td className="py-2 pl-3 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDemodulatorType(entry.demodulatorType);
+                                        setLabView('single');
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium border ${
+                                        isSelected
+                                          ? 'bg-sky-600 border-sky-600 text-white'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3" />}
+                                      {isSelected ? 'Selected' : 'Select Method'}
+                                    </button>
+                                    {onUseInSystemSim && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDemodulatorType(entry.demodulatorType);
+                                          handleSendToEndToEnd(generationMethod, entry.demodulatorType);
+                                        }}
+                                        className="px-2 py-1 rounded text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-800"
+                                      >
+                                        End-to-End →
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>

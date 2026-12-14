@@ -5,13 +5,16 @@ import {
   Binary,
   BookOpen,
   Cpu,
+  Film,
   GitCompare,
+  HelpCircle,
   Layers,
   LayoutDashboard,
   Menu,
   Pause,
   Play,
   Radio,
+  RadioReceiver,
   ShieldCheck,
   Sliders,
   Waves,
@@ -19,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useGlobalWaveMotion } from './utils/waveMotion';
+import { HelpModal } from './components/HelpModal';
 import { AmLabPage, type AmLabPreset } from './pages/AmLabPage';
 import { ChannelLabPage } from './pages/ChannelLabPage';
 import { Chapter4Page } from './pages/Chapter4Page';
@@ -26,11 +30,13 @@ import { ComparePage, type ComparePreset } from './pages/ComparePage';
 import { DashboardPage, type NavPageId } from './pages/DashboardPage';
 import { DigitalModPage } from './pages/DigitalModPage';
 import { FmLabPage, type FmLabPreset } from './pages/FmLabPage';
+import { MediaCommPage } from './pages/MediaCommPage';
 import { OfdmPage } from './pages/OfdmPage';
 import { PmLabPage, type PmLabPreset } from './pages/PmLabPage';
 import { PulseModPage } from './pages/PulseModPage';
 import { SamplingCodingPage } from './pages/SamplingCodingPage';
 import { SignalLabPage, type SignalLabPreset } from './pages/SignalLabPage';
+import { SuperhetPage } from './pages/SuperhetPage';
 import { SystemSimPage, type SystemSimPreset } from './pages/SystemSimPage';
 import { TheoryPage } from './pages/TheoryPage';
 import type { GuidedExperiment } from './types/signal';
@@ -54,11 +60,15 @@ const SIDEBAR_GROUPS: {
       { id: 'channel_lab', label: 'Channel & Noise', icon: Sliders },
       { id: 'system_sim', label: 'End-to-End System', icon: Workflow },
       { id: 'compare', label: 'AM vs FM Compare', icon: GitCompare },
+      { id: 'media_lab', label: 'Audio & Video Lab', icon: Film },
     ],
   },
   {
     groupLabel: 'Receivers (Ch. 4)',
-    items: [{ id: 'chapter4_rx', label: 'Receiver & Link Budget', icon: ShieldCheck }],
+    items: [
+      { id: 'superhet_lab', label: 'Superheterodyne Rx', icon: RadioReceiver },
+      { id: 'chapter4_rx', label: 'Receiver & Link Budget', icon: ShieldCheck },
+    ],
   },
   {
     groupLabel: 'Sampling & Digital (Ch. 5)',
@@ -79,6 +89,7 @@ export default function App() {
   const [activePage, setActivePage] = useState<NavPageId>('dashboard');
   const [theoryTab, setTheoryTab] = useState<'experiments' | 'theory'>('experiments');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const [signalPreset, setSignalPreset] = useState<SignalLabPreset | null>(null);
   const [amPreset, setAmPreset] = useState<AmLabPreset | null>(null);
@@ -90,6 +101,12 @@ export default function App() {
 
   const handleNavigate = (page: NavPageId) => {
     setActivePage(page);
+    setMobileMenuOpen(false);
+  };
+
+  const handleUseInSystemSim = (nextPreset: SystemSimPreset) => {
+    setSystemPreset({ ...nextPreset });
+    setActivePage('system_sim');
     setMobileMenuOpen(false);
   };
 
@@ -274,18 +291,39 @@ export default function App() {
               ))}
             </div>
           </div>
+
+          <div className="pt-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <span>Student Help Guide</span>
+            </button>
+          </div>
         </aside>
 
         {/* Main Workspace */}
         <main className="flex-1 min-w-0 p-4 lg:p-6 max-w-[1440px]">
           {activePage === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
           {activePage === 'signal_lab' && <SignalLabPage preset={signalPreset} />}
-          {activePage === 'am_lab' && <AmLabPage preset={amPreset} />}
-          {activePage === 'fm_lab' && <FmLabPage preset={fmPreset} />}
-          {activePage === 'pm_lab' && <PmLabPage preset={pmPreset} />}
+          {activePage === 'am_lab' && (
+            <AmLabPage preset={amPreset} onUseInSystemSim={handleUseInSystemSim} />
+          )}
+          {activePage === 'fm_lab' && (
+            <FmLabPage preset={fmPreset} onUseInSystemSim={handleUseInSystemSim} />
+          )}
+          {activePage === 'pm_lab' && (
+            <PmLabPage preset={pmPreset} onUseInSystemSim={handleUseInSystemSim} />
+          )}
           {activePage === 'channel_lab' && <ChannelLabPage />}
           {activePage === 'system_sim' && <SystemSimPage preset={systemPreset} />}
-          {activePage === 'compare' && <ComparePage preset={comparePreset} />}
+          {activePage === 'compare' && (
+            <ComparePage preset={comparePreset} onUseInSystemSim={handleUseInSystemSim} />
+          )}
+          {activePage === 'media_lab' && <MediaCommPage />}
+          {activePage === 'superhet_lab' && <SuperhetPage />}
           {activePage === 'chapter4_rx' && <Chapter4Page />}
           {activePage === 'sampling_coding' && <SamplingCodingPage />}
           {activePage === 'pulse_mod' && <PulseModPage />}
@@ -294,12 +332,22 @@ export default function App() {
           {activePage === 'theory' && (
             <TheoryPage
               onLaunchExperiment={handleLaunchExperiment}
+              onNavigate={handleNavigate}
               activeTab={theoryTab}
               onTabChange={setTheoryTab}
             />
           )}
         </main>
       </div>
+
+      <HelpModal
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onOpenTheory={(nextTab) => {
+          setTheoryTab(nextTab);
+          handleNavigate('theory');
+        }}
+      />
     </div>
   );
 }

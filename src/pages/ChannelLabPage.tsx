@@ -1,19 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import { Download, RotateCcw } from 'lucide-react';
 import { applyChannelEffects } from '../channel/channel';
+import { generateMessageByKind } from '../channel/endToEnd';
 import { SelectControl, SliderControl } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
+import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
 import { computeSingleSidedSpectrum } from '../dsp/fft';
-import { generateSinusoid } from '../dsp/generators';
-import { runSingleToneAmSimulation } from '../modulation/am';
-import { runSingleToneFmSimulation } from '../modulation/fm';
+import { generateWaveformByKind } from '../dsp/generators';
+import { modulateAmSignal } from '../modulation/am';
+import { modulateFmSignal } from '../modulation/fm';
+import type { WaveformKind } from '../types/signal';
 import { exportExperimentJson, exportSignalsToCsv } from '../utils/validation';
 
 type ChannelSourceKind = 'sinusoid' | 'am' | 'fm';
 
 export const ChannelLabPage: React.FC = () => {
   const [sourceKind, setSourceKind] = useState<ChannelSourceKind>('am');
+  const [waveform, setWaveform] = useState<WaveformKind>('cosine');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
   const [carrierAmplitude, setCarrierAmplitude] = useState(1.0);
   const [carrierFreq, setCarrierFreq] = useState(1000);
   const [messageFreq, setMessageFreq] = useState(100);
@@ -27,6 +32,8 @@ export const ChannelLabPage: React.FC = () => {
 
   const handleReset = () => {
     setSourceKind('am');
+    setWaveform('cosine');
+    setDutyCycle(0.3);
     setCarrierAmplitude(1.0);
     setCarrierFreq(1000);
     setMessageFreq(100);
@@ -39,33 +46,43 @@ export const ChannelLabPage: React.FC = () => {
   };
 
   const result = useMemo(() => {
-    const inputSignal =
-      sourceKind === 'sinusoid'
-        ? generateSinusoid({
-            amplitude: carrierAmplitude,
-            frequency: carrierFreq,
-            samplingRate,
-            duration,
-            label: `Test Tone (${carrierFreq} Hz)`,
-          })
-        : sourceKind === 'am'
-          ? runSingleToneAmSimulation({
-              mode: 'conventional',
-              carrierAmplitude,
-              carrierFrequency: carrierFreq,
-              messageFrequency: messageFreq,
-              modulationIndex: 0.7,
-              samplingRate,
-              duration,
-            }).modulated
-          : runSingleToneFmSimulation({
-              carrierAmplitude,
-              carrierFrequency: carrierFreq,
-              messageFrequency: messageFreq,
-              frequencyDeviationHz: 300,
-              samplingRate,
-              duration,
-            }).modulated;
+    const inputSignal = (() => {
+      if (sourceKind === 'sinusoid') {
+        return generateWaveformByKind({
+          waveform,
+          amplitude: carrierAmplitude,
+          frequency: carrierFreq,
+          dutyCycle,
+          polarity: 'bipolar',
+          samplingRate,
+          duration,
+          label: `Test Signal (${carrierFreq} Hz)`,
+        });
+      }
+      const message = generateMessageByKind({
+        waveform,
+        amplitude: 1.0,
+        frequency: messageFreq,
+        dutyCycle,
+        samplingRate,
+        duration,
+      });
+      if (sourceKind === 'am') {
+        return modulateAmSignal({
+          mode: 'conventional',
+          carrierAmplitude,
+          carrierFrequency: carrierFreq,
+          modulationIndex: 0.7,
+          message,
+        }).modulated;
+      }
+      return modulateFmSignal({
+        carrierAmplitude,
+        carrierFrequency: carrierFreq,
+        frequencyDeviationHz: 300,
+        message,
+      }).modulated;
+    })();
 
     const channel = applyChannelEffects(inputSignal, {
       attenuationDb,
@@ -80,6 +97,8 @@ export const ChannelLabPage: React.FC = () => {
     return { channel, inputSpec, outputSpec };
   }, [
     sourceKind,
+    waveform,
+    dutyCycle,
     carrierAmplitude,
     carrierFreq,
     messageFreq,
@@ -123,9 +142,38 @@ export const ChannelLabPage: React.FC = () => {
             options={[
               { value: 'am', label: 'Conventional AM Signal (μ = 0.7)' },
               { value: 'fm', label: 'Wideband FM Signal (Δf = 300 Hz)' },
-              { value: 'sinusoid', label: 'Unmodulated Sinusoid' },
+              { value: 'sinusoid', label: 'Unmodulated Test Waveform' },
             ]}
           />
+
+          <SelectControl
+            label={sourceKind === 'sinusoid' ? 'Test Waveform Type' : 'Modulating Signal Type'}
+            value={waveform}
+            onChange={setWaveform}
+            options={WAVEFORM_OPTIONS}
+          />
+          {waveform === 'rectangular_pulse' && (
+            <SliderControl
+              label="Pulse Duty Cycle"
+              value={Math.round(dutyCycle * 100)}
+              min={10}
+              max={90}
+              step={5}
+              unit="%"
+              onChange={(v) => setDutyCycle(v / 100)}
+            />
+          )}
+          {sourceKind !== 'sinusoid' && (
+            <SliderControl
+              label="Message Frequency (f_m)"
+              value={messageFreq}
+              min={40}
+              max={300}
+              step={10}
+              unit="Hz"
+              onChange={setMessageFreq}
+            />
+          )}
 
           <SliderControl
             label="Transmitter Amplitude (A_c)"

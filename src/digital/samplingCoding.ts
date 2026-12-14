@@ -1,14 +1,16 @@
 import { computeSingleSidedSpectrum, lowPassFilterZeroPhase } from '../dsp/fft';
 import { compareSignals, measureSignal } from '../dsp/measurements';
-import type { SignalData, SpectrumData } from '../types/signal';
+import type { SignalData, SpectrumData, WaveformKind } from '../types/signal';
+import { evaluateNormalizedWaveform } from './pulseModulation';
 
-export type SamplingWaveform = 'sinusoid' | 'multi_tone' | 'triangular';
+export type SamplingWaveform = WaveformKind | 'multi_tone';
 
 export interface SamplingSimParams {
   waveform: SamplingWaveform;
   amplitude: number;
   frequencyHz: number;
   secondToneHz: number;
+  dutyCycle?: number;
   samplingRateHz: number;
   durationSec: number;
 }
@@ -36,26 +38,28 @@ function evalAnalogWaveform(
   waveform: SamplingWaveform,
   amplitude: number,
   frequencyHz: number,
-  secondToneHz: number
+  secondToneHz: number,
+  dutyCycle = 0.3
 ): number {
-  if (waveform === 'sinusoid') {
-    return amplitude * Math.sin(2 * Math.PI * frequencyHz * t);
-  }
   if (waveform === 'multi_tone') {
     return (
       0.65 * amplitude * Math.sin(2 * Math.PI * frequencyHz * t) +
       0.35 * amplitude * Math.sin(2 * Math.PI * secondToneHz * t)
     );
   }
-  // Triangular wave in [-amplitude, +amplitude]
-  const phase = (frequencyHz * t) % 1;
-  const p = phase < 0 ? phase + 1 : phase;
-  const tri = p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : -4 + 4 * p;
-  return amplitude * tri;
+  return amplitude * evaluateNormalizedWaveform(waveform, frequencyHz, t, dutyCycle);
 }
 
 export function runSamplingSimulation(params: SamplingSimParams): SamplingSimResult {
-  const { waveform, amplitude, frequencyHz, secondToneHz, samplingRateHz, durationSec } = params;
+  const {
+    waveform,
+    amplitude,
+    frequencyHz,
+    secondToneHz,
+    dutyCycle = 0.3,
+    samplingRateHz,
+    durationSec,
+  } = params;
   if (samplingRateHz <= 0 || durationSec <= 0) {
     throw new Error('Sampling rate and duration must be strictly positive.');
   }
@@ -79,7 +83,7 @@ export function runSamplingSimulation(params: SamplingSimParams): SamplingSimRes
   for (let i = 0; i < refCount; i++) {
     const t = i / refFs;
     refTime[i] = t;
-    refSamples[i] = evalAnalogWaveform(t, waveform, amplitude, frequencyHz, secondToneHz);
+    refSamples[i] = evalAnalogWaveform(t, waveform, amplitude, frequencyHz, secondToneHz, dutyCycle);
   }
 
   // Discrete sampled points at fs
@@ -90,7 +94,7 @@ export function runSamplingSimulation(params: SamplingSimParams): SamplingSimRes
   for (let n = 0; n < sampleCount; n++) {
     const t = n * Ts;
     sTime[n] = t;
-    sSamples[n] = evalAnalogWaveform(t, waveform, amplitude, frequencyHz, secondToneHz);
+    sSamples[n] = evalAnalogWaveform(t, waveform, amplitude, frequencyHz, secondToneHz, dutyCycle);
   }
 
   // Reconstruct onto the continuous reference grid
@@ -581,6 +585,8 @@ export function runDpcmAdpcmComparison(params: DpcmAdpcmParams): DpcmAdpcmResult
 // ============================================================================
 
 export interface DeltaModParams {
+  waveform?: WaveformKind;
+  dutyCycle?: number;
   amplitude: number;
   frequencyHz: number;
   samplingRateHz: number;
@@ -605,7 +611,15 @@ export interface DeltaModResult {
 }
 
 export function runDeltaModulation(params: DeltaModParams): DeltaModResult {
-  const { amplitude, frequencyHz, samplingRateHz, durationSec, stepSizeDelta } = params;
+  const {
+    waveform = 'sinusoid',
+    dutyCycle = 0.3,
+    amplitude,
+    frequencyHz,
+    samplingRateHz,
+    durationSec,
+    stepSizeDelta,
+  } = params;
   const n = Math.max(8, Math.round(samplingRateHz * durationSec));
   const dt = 1 / samplingRateHz;
   const time = new Array<number>(n);
@@ -618,7 +632,7 @@ export function runDeltaModulation(params: DeltaModParams): DeltaModResult {
   for (let i = 0; i < n; i++) {
     const t = i * dt;
     time[i] = t;
-    const x = amplitude * Math.sin(2 * Math.PI * frequencyHz * t);
+    const x = amplitude * evaluateNormalizedWaveform(waveform, frequencyHz, t, dutyCycle);
     input[i] = x;
 
     const diff = x - xHatPrev;
@@ -631,7 +645,11 @@ export function runDeltaModulation(params: DeltaModParams): DeltaModResult {
     xHatPrev = xHat;
   }
 
-  const lpfCutoff = Math.min(samplingRateHz * 0.4, Math.max(frequencyHz * 1.4, 20));
+  const isSingleTone = waveform === 'sinusoid' || waveform === 'cosine';
+  const lpfCutoff = Math.min(
+    samplingRateHz * 0.42,
+    Math.max(frequencyHz * (isSingleTone ? 1.4 : 3.2), 20)
+  );
   const filtered = lowPassFilterZeroPhase(staircase, samplingRateHz, lpfCutoff);
 
   const inputSignal: SignalData = {

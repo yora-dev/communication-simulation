@@ -4,9 +4,11 @@ import { SelectControl, SliderControl, ValidationBanner } from '../components/Co
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { SignalPlot } from '../components/SignalPlot';
 import { runPulseModulation, type PamSamplingMode } from '../digital/pulseModulation';
-import type { ValidationMessage } from '../types/signal';
+import type { ValidationMessage, WaveformKind } from '../types/signal';
 
 export const PulseModPage: React.FC = () => {
+  const [waveform, setWaveform] = useState<WaveformKind>('sinusoid');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
   const [messageFreqHz, setMessageFreqHz] = useState(50);
   const [messageAmplitude, setMessageAmplitude] = useState(1.0);
   const [pulseRateHz, setPulseRateHz] = useState(500);
@@ -17,6 +19,8 @@ export const PulseModPage: React.FC = () => {
   const [durationMs, setDurationMs] = useState(40);
 
   const handleReset = () => {
+    setWaveform('sinusoid');
+    setDutyCycle(0.3);
     setMessageFreqHz(50);
     setMessageAmplitude(1.0);
     setPulseRateHz(500);
@@ -30,6 +34,8 @@ export const PulseModPage: React.FC = () => {
   const result = useMemo(
     () =>
       runPulseModulation({
+        waveform,
+        dutyCycle,
         messageFreqHz,
         messageAmplitude,
         pulseRateHz,
@@ -40,6 +46,8 @@ export const PulseModPage: React.FC = () => {
         durationSec: durationMs / 1000,
       }),
     [
+      waveform,
+      dutyCycle,
       messageFreqHz,
       messageAmplitude,
       pulseRateHz,
@@ -85,6 +93,32 @@ export const PulseModPage: React.FC = () => {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+          <SelectControl
+            label="Modulating Signal Type"
+            value={waveform}
+            onChange={setWaveform}
+            options={[
+              { value: 'sinusoid', label: 'Sine Wave' },
+              { value: 'cosine', label: 'Cosine Wave' },
+              { value: 'square', label: 'Square Wave (Bipolar)' },
+              { value: 'sawtooth', label: 'Sawtooth Wave' },
+              { value: 'triangular', label: 'Triangular Wave' },
+              { value: 'rectangular_pulse', label: 'Rectangular Pulse' },
+            ]}
+          />
+
+          {waveform === 'rectangular_pulse' && (
+            <SliderControl
+              label="Message Pulse Duty Cycle"
+              value={Math.round(dutyCycle * 100)}
+              min={10}
+              max={90}
+              step={5}
+              unit="%"
+              onChange={(v) => setDutyCycle(v / 100)}
+            />
+          )}
+
           <SelectControl
             label="PAM Sampling Type"
             value={pamMode}

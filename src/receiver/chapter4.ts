@@ -1,12 +1,20 @@
-import { bandPassFilterZeroPhase, computeSingleSidedSpectrum, lowPassFilterZeroPhase } from '../dsp/fft';
-import { computeMeanSquarePower } from '../channel/channel';
+import {
+  bandPassFilterZeroPhase,
+  computeComplexFft,
+  computeSingleSidedSpectrum,
+  lowPassFilterZeroPhase,
+} from '../dsp/fft';
+import { createTimeAxis, validateSamplingAndDuration } from '../dsp/generators';
+import { applyChannelEffects, computeMeanSquarePower } from '../channel/channel';
 import { runEndToEndSimulation } from '../channel/endToEnd';
+import { demodulateFmSignal, modulateFmSignal } from '../modulation/fm';
 import type {
   EndToEndResult,
   SignalData,
   SpectrumData,
   SystemModulationType,
   ValidationMessage,
+  WaveformKind,
 } from '../types/signal';
 
 export const BOLTZMANN_J_PER_K = 1.380649e-23;
@@ -14,6 +22,8 @@ export const SPEED_OF_LIGHT_M_PER_S = 299_792_458;
 
 export interface ReceiverNoiseSimParams {
   modulationType: SystemModulationType;
+  waveform?: WaveformKind;
+  dutyCycle?: number;
   messageAmplitude: number;
   messageFrequency: number;
   carrierAmplitude: number;
@@ -105,8 +115,10 @@ export function computeTheoreticalAnalogSnr(params: {
   const w = Math.max(1, messageFrequency);
 
   let ifBandwidthHz = 2 * w;
-  if (modulationType === 'am_ssb_usb') {
+  if (modulationType === 'am_ssb_usb' || modulationType === 'am_ssb_lsb') {
     ifBandwidthHz = w;
+  } else if (modulationType === 'am_vsb') {
+    ifBandwidthHz = 1.25 * w;
   } else if (modulationType === 'fm') {
     ifBandwidthHz = 2 * (fmFrequencyDeviationHz + w);
   } else if (modulationType === 'pm') {
@@ -129,9 +141,12 @@ export function computeTheoreticalAnalogSnr(params: {
   } else if (modulationType === 'am_dsb_sc') {
     postDetectionSnrLinear = gammaLinear;
     equationNote = 'SNR_o = γ = 2 · SNR_IF  (coherent DSB-SC detection)';
-  } else if (modulationType === 'am_ssb_usb') {
+  } else if (modulationType === 'am_ssb_usb' || modulationType === 'am_ssb_lsb') {
     postDetectionSnrLinear = gammaLinear;
     equationNote = 'SNR_o = γ = SNR_IF  (coherent SSB detection, B_IF = W)';
+  } else if (modulationType === 'am_vsb') {
+    postDetectionSnrLinear = gammaLinear;
+    equationNote = 'SNR_o ≈ γ = (1 + α_v)·SNR_IF  (coherent VSB detection, B_IF ≈ 1.25·W)';
   } else if (modulationType === 'fm') {
     const beta = fmFrequencyDeviationHz / w;
     postDetectionSnrLinear = 1.5 * beta * beta * gammaLinear;
@@ -158,8 +173,13 @@ export function computeTheoreticalAnalogSnr(params: {
 export function analyzeReceiverNoisePerformance(
   params: ReceiverNoiseSimParams
 ): ReceiverNoiseAnalysisResult {
+  const waveform = params.waveform ?? 'sinusoid';
+  const dutyCycle = params.dutyCycle ?? 0.3;
+  const isSingleTone = waveform === 'sinusoid' || waveform === 'cosine';
+
   const baseConfig = {
-    waveform: 'sinusoid' as const,
+    waveform,
+    dutyCycle,
     messageAmplitude: params.messageAmplitude,
     messageFrequency: params.messageFrequency,
     modulationType: params.modulationType,
@@ -219,11 +239,10 @@ export function analyzeReceiverNoisePerformance(
     preDetectionMeasuredSignalPowerW / preDetectionMeasuredNoisePowerW;
   const preDetectionMeasuredSnrDb = 10 * Math.log10(Math.max(preDetectionMeasuredSnrLinear, 1e-12));
 
-  // Post-detection baseband measurement: filter recovered signal to message bandwidth W
-  const lpfCutoff = Math.min(
-    params.carrierFrequency * 0.35,
-    Math.max(params.messageFrequency * 1.15, 25)
-  );
+  // Post-detection baseband measurement: preserve harmonics when modulating non-sinusoids
+  const lpfCutoff = isSingleTone
+    ? Math.min(params.carrierFrequency * 0.35, Math.max(params.messageFrequency * 1.15, 25))
+    : Math.min(params.carrierFrequency * 0.42, Math.max(params.messageFrequency * 3.2, 25));
   const lpfTransition = Math.max(8, params.messageFrequency * 0.25);
 
   const cleanRecFiltered = lowPassFilterZeroPhase(
@@ -329,7 +348,9 @@ export function analyzeReceiverNoisePerformance(
     postDetectionMeasuredSnrDb,
     processingGainMeasuredDb: postDetectionMeasuredSnrDb - preDetectionMeasuredSnrDb,
     processingGainTheoreticalDb: postDetectionTheoreticalSnrDb - preDetectionTheoreticalSnrDb,
-    theoreticalEquationNote: theo.equationNote,
+    theoreticalEquationNote: isSingleTone
+      ? theo.equationNote
+      : `${theo.equationNote} [single-tone theory reference; measured uses ${waveform.replace('_', ' ')}]`,
     thresholdWarning,
   };
 }
@@ -719,3 +740,378 @@ export function computeLinkBudget(params: LinkBudgetParams): LinkBudgetResult {
     status,
   };
 }
+
+// ============================================================================
+// 6. CASCADED FRIIS NOISE FIGURE
+// ============================================================================
+
+export interface CascadeStageInput {
+  name: string;
+  gainDb: number;
+  noiseFigureDb: number;
+}
+
+export interface CascadedNoiseFigureResult {
+  totalNoiseFactorF: number;
+  totalNoiseFigureDb: number;
+  totalGainDb: number;
+  stageContributions: { name: string; contributionF: number; percentShare: number }[];
+}
+
+/**
+ * Computes overall Noise Factor using the Friis cascaded formula:
+ *   F_total = F1 + (F2 - 1)/G1 + (F3 - 1)/(G1*G2) + ...
+ */
+export function computeCascadedNoiseFigure(
+  stages: CascadeStageInput[]
+): CascadedNoiseFigureResult {
+  if (stages.length === 0) {
+    return { totalNoiseFactorF: 1, totalNoiseFigureDb: 0, totalGainDb: 0, stageContributions: [] };
+  }
+  let fTotal = 0;
+  let cumGainLinear = 1;
+  let totalGainDb = 0;
+  const contribs: { name: string; contributionF: number }[] = [];
+
+  for (let i = 0; i < stages.length; i++) {
+    const fStage = Math.pow(10, Math.max(0, stages[i].noiseFigureDb) / 10);
+    const gStage = Math.pow(10, stages[i].gainDb / 10);
+    const term = i === 0 ? fStage : (fStage - 1) / Math.max(1e-12, cumGainLinear);
+    fTotal += term;
+    contribs.push({ name: stages[i].name, contributionF: term });
+    cumGainLinear *= gStage;
+    totalGainDb += stages[i].gainDb;
+  }
+
+  return {
+    totalNoiseFactorF: fTotal,
+    totalNoiseFigureDb: 10 * Math.log10(Math.max(1, fTotal)),
+    totalGainDb,
+    stageContributions: contribs.map((c) => ({
+      ...c,
+      percentShare: fTotal > 0 ? (c.contributionF / fTotal) * 100 : 0,
+    })),
+  };
+}
+
+// ============================================================================
+// 7. FM PRE-EMPHASIS & DE-EMPHASIS NOISE ANALYSIS
+// ============================================================================
+
+export interface FmPreDeEmphasisParams {
+  messageFrequencyHz: number; // e.g. 600 Hz
+  cornerFrequencyHz: number; // f1 = 1/(2*pi*tau), e.g. 250 Hz (demo)
+  messageBandwidthHz: number; // W, e.g. 1200 Hz
+  carrierFrequencyHz: number; // e.g. 6000 Hz
+  frequencyDeviationHz: number; // e.g. 1200 Hz
+  channelSnrDb: number;
+  seed: number;
+  samplingRate?: number;
+  duration?: number;
+}
+
+export interface FmPreDeEmphasisResult {
+  message: SignalData;
+  recoveredWithoutDeemphasis: SignalData;
+  recoveredWithDeemphasis: SignalData;
+  noiseSpectrumWithout: SpectrumData;
+  noiseSpectrumWith: SpectrumData;
+  outputSnrWithoutDb: number;
+  outputSnrWithDb: number;
+  measuredImprovementDb: number;
+  theoreticalImprovementDb: number;
+  effectiveCarrierHz: number;
+  effectiveSamplingRateHz: number;
+  preEmphasisPeakGain: number;
+  ifSnrPreDb: number;
+  thresholdWarning: string | null;
+}
+
+/**
+ * Applies complex first-order emphasis filter in frequency domain via FFT:
+ * - 'pre': H_pre(f) = 1 + j*(f / f1)  (boosts high frequencies above f1)
+ * - 'de':  H_de(f)  = 1 / (1 + j*(f / f1)) (attenuates high-frequency FM f^2 noise)
+ */
+function applyFirstOrderEmphasisFilter(
+  samples: number[],
+  fs: number,
+  f1: number,
+  mode: 'pre' | 'de'
+): number[] {
+  const n = samples.length;
+  if (n === 0) return [];
+  const { re, im } = computeComplexFft(samples);
+  const safeF1 = Math.max(1, f1);
+
+  for (let k = 0; k < n; k++) {
+    // Signed normalized frequency bin (Hz)
+    const signedF = k <= n / 2 ? (k * fs) / n : -((n - k) * fs) / n;
+    const ratio = signedF / safeF1;
+    let hRe: number;
+    let hIm: number;
+    if (mode === 'pre') {
+      hRe = 1;
+      hIm = ratio;
+    } else {
+      const denom = 1 + ratio * ratio;
+      hRe = 1 / denom;
+      hIm = -ratio / denom;
+    }
+    const xr = re[k];
+    const xi = im[k];
+    re[k] = xr * hRe - xi * hIm;
+    im[k] = xr * hIm + xi * hRe;
+  }
+
+  const out = computeComplexFft(re, im, true);
+  return Array.from(out.re);
+}
+
+/**
+ * Compares FM output SNR and noise spectral density WITH vs WITHOUT Pre-Emphasis & De-Emphasis.
+ */
+export function analyzeFmPreDeEmphasis(
+  params: FmPreDeEmphasisParams
+): FmPreDeEmphasisResult {
+  const duration = params.duration ?? 0.08;
+  const f1 = Math.max(20, params.cornerFrequencyHz);
+  const w = Math.max(params.messageFrequencyHz * 1.2, params.messageBandwidthHz);
+
+  // Pre-emphasis boosts a tone at fm by sqrt(1 + (fm / f1)^2).
+  // Size RF carrier and sampling rate dynamically so Branch B's expanded Carson bandwidth
+  // never wraps past DC (0 Hz) or Nyquist (fs / 2).
+  const preGainEst = Math.sqrt(1 + (params.messageFrequencyHz / f1) ** 2);
+  const dfPreEst = params.frequencyDeviationHz * Math.max(1, preGainEst);
+  const carsonPreEst = 2 * (dfPreEst + w);
+  const halfBpfPreEst = Math.max(carsonPreEst * 0.65, dfPreEst + 2 * w);
+  const minMarginHz = 2000;
+
+  const fc = Math.max(
+    params.carrierFrequencyHz,
+    Math.ceil((halfBpfPreEst + minMarginHz) / 1000) * 1000
+  );
+  const requiredFs = Math.ceil(((fc + halfBpfPreEst + minMarginHz) * 2) / 4000) * 4000;
+  const maxSafeFs = Math.max(4000, Math.floor(65536 / duration / 4000) * 4000);
+  const fs = Math.min(maxSafeFs, Math.max(params.samplingRate ?? 48000, requiredFs));
+
+  const n = validateSamplingAndDuration(fs, duration);
+  const time = createTimeAxis(n, fs);
+
+  const message: SignalData = {
+    samples: time.map((t) => Math.cos(2 * Math.PI * params.messageFrequencyHz * t)),
+    samplingRate: fs,
+    time,
+    signalType: 'message',
+    label: `Message (${params.messageFrequencyHz} Hz)`,
+    unit: 'V',
+    parameters: {},
+  };
+
+  // Pre-emphasized baseband signal with fixed FM sensitivity kf across both branches
+  const preEmphSamples = applyFirstOrderEmphasisFilter(message.samples, fs, f1, 'pre');
+  let prePeak = 0;
+  for (let i = 0; i < n; i++) {
+    const a = Math.abs(preEmphSamples[i]);
+    if (a > prePeak) prePeak = a;
+  }
+  const preMsg: SignalData = {
+    ...message,
+    samples: preEmphSamples,
+    label: 'Pre-emphasized Message',
+  };
+
+  const dfPre = params.frequencyDeviationHz * Math.max(1, prePeak);
+  const carsonNo = 2 * (params.frequencyDeviationHz + w);
+  const carsonPre = 2 * (dfPre + w);
+
+  // Branch A: Standard FM without pre-emphasis / de-emphasis
+  const txNo = modulateFmSignal({
+    carrierAmplitude: 1.0,
+    carrierFrequency: fc,
+    frequencyDeviationHz: params.frequencyDeviationHz,
+    message,
+  }).modulated;
+
+  const chNoClean = applyChannelEffects(txNo, {
+    attenuationDb: 0,
+    snrDb: params.channelSnrDb,
+    seed: params.seed,
+    noiseEnabled: false,
+  }).output;
+  const chNoNoisy = applyChannelEffects(txNo, {
+    attenuationDb: 0,
+    snrDb: params.channelSnrDb,
+    seed: params.seed,
+    noiseEnabled: true,
+  }).output;
+
+  const demodNoClean = demodulateFmSignal({
+    received: chNoClean,
+    carrierFrequency: fc,
+    frequencyDeviationHz: params.frequencyDeviationHz,
+    messageBandwidthHz: w,
+    targetMessagePeak: 1.0,
+    carsonBandwidthHz: carsonNo,
+  }).demodulated.samples;
+
+  const demodNoNoisy = demodulateFmSignal({
+    received: chNoNoisy,
+    carrierFrequency: fc,
+    frequencyDeviationHz: params.frequencyDeviationHz,
+    messageBandwidthHz: w,
+    targetMessagePeak: 1.0,
+    carsonBandwidthHz: carsonNo,
+  }).demodulated.samples;
+
+  const recNoClean = lowPassFilterZeroPhase(demodNoClean, fs, w, Math.max(20, w * 0.15));
+  const recNoNoisy = lowPassFilterZeroPhase(demodNoNoisy, fs, w, Math.max(20, w * 0.15));
+
+  // Branch B: Pre-emphasized FM + De-emphasis filter at receiver
+  // Use matching peak deviation on pre-emphasized waveform so modulator sensitivity kf is identical
+  const txPre = modulateFmSignal({
+    carrierAmplitude: 1.0,
+    carrierFrequency: fc,
+    frequencyDeviationHz: dfPre,
+    message: preMsg,
+  }).modulated;
+
+  const chPreClean = applyChannelEffects(txPre, {
+    attenuationDb: 0,
+    snrDb: params.channelSnrDb,
+    seed: params.seed,
+    noiseEnabled: false,
+  }).output;
+  const chPreNoisy = applyChannelEffects(txPre, {
+    attenuationDb: 0,
+    snrDb: params.channelSnrDb,
+    seed: params.seed,
+    noiseEnabled: true,
+  }).output;
+
+  const demodPreClean = demodulateFmSignal({
+    received: chPreClean,
+    carrierFrequency: fc,
+    frequencyDeviationHz: dfPre,
+    messageBandwidthHz: w,
+    targetMessagePeak: prePeak,
+    carsonBandwidthHz: carsonPre,
+  }).demodulated.samples;
+
+  const demodPreNoisy = demodulateFmSignal({
+    received: chPreNoisy,
+    carrierFrequency: fc,
+    frequencyDeviationHz: dfPre,
+    messageBandwidthHz: w,
+    targetMessagePeak: prePeak,
+    carsonBandwidthHz: carsonPre,
+  }).demodulated.samples;
+
+  const deClean = applyFirstOrderEmphasisFilter(
+    lowPassFilterZeroPhase(demodPreClean, fs, w, Math.max(20, w * 0.15)),
+    fs,
+    f1,
+    'de'
+  );
+  const deNoisy = applyFirstOrderEmphasisFilter(
+    lowPassFilterZeroPhase(demodPreNoisy, fs, w, Math.max(20, w * 0.15)),
+    fs,
+    f1,
+    'de'
+  );
+
+  // Measure interior AC Signal & Noise power on both branches
+  const margin = Math.max(8, Math.floor(n * 0.1));
+  const sliceMeasure = (cleanArr: number[], noisyArr: number[]) => {
+    const c = cleanArr.slice(margin, n - margin);
+    const y = noisyArr.slice(margin, n - margin);
+    const mC = c.reduce((a, b) => a + b, 0) / c.length;
+    const mY = y.reduce((a, b) => a + b, 0) / y.length;
+    const sigArr = c.map((v) => v - mC);
+    const errArr = y.map((v, i) => v - mY - sigArr[i]);
+    const pS = computeMeanSquarePower(sigArr);
+    const pN = Math.max(1e-18, computeMeanSquarePower(errArr));
+    return { snrDb: 10 * Math.log10(pS / pN), errFull: noisyArr.map((v, i) => v - cleanArr[i]) };
+  };
+
+  const measNo = sliceMeasure(recNoClean, recNoNoisy);
+  const measWith = sliceMeasure(deClean, deNoisy);
+
+  // Theoretical FM de-emphasis improvement factor (integrating f^2 vs f^2 / (1 + (f/f1)^2) over [0, W]):
+  // I_de = (W/f1)^3 / [3 * (W/f1 - atan(W/f1))]
+  const xRatio = w / f1;
+  const denomTerm = 3 * Math.max(1e-6, xRatio - Math.atan(xRatio));
+  const theoryLinearGain = Math.pow(xRatio, 3) / denomTerm;
+  const theoreticalImprovementDb = 10 * Math.log10(Math.max(1, theoryLinearGain));
+  const measuredImprovementDb = measWith.snrDb - measNo.snrDb;
+
+  // Estimate Branch B pre-detection IF SNR inside receiver bandpass filter
+  const halfBpfPre = Math.max(carsonPre * 0.65, dfPre + 2 * w);
+  const bpfWidthPre = Math.max(
+    1,
+    Math.min(fs * 0.48, fc + halfBpfPre) - Math.max(10, fc - halfBpfPre)
+  );
+  const ifSnrPreDb = params.channelSnrDb + 10 * Math.log10((fs / 2) / bpfWidthPre);
+
+  let thresholdWarning: string | null = null;
+  if (ifSnrPreDb < 11) {
+    thresholdWarning = `Pre-emphasized IF SNR (${ifSnrPreDb.toFixed(1)} dB inside B_IF = ${(bpfWidthPre / 1000).toFixed(1)} kHz) is near or below the ~10–11 dB FM threshold. Phase-unwrapping clicks degrade de-emphasized output SNR below the high-SNR theoretical gain.`;
+  } else if (measuredImprovementDb < 0 && theoreticalImprovementDb > 0.5) {
+    thresholdWarning = `FM threshold clicks occurred in the pre-emphasized branch (Δf_eff = ${(dfPre / 1000).toFixed(1)} kHz, B_IF = ${(bpfWidthPre / 1000).toFixed(1)} kHz, SNR_IF = ${ifSnrPreDb.toFixed(1)} dB). Very large high-frequency boost widens Carson bandwidth and can trigger click noise unless Channel Input SNR is raised.`;
+  }
+
+  const recoveredWithoutDeemphasis: SignalData = {
+    samples: recNoNoisy,
+    samplingRate: fs,
+    time,
+    signalType: 'demodulated',
+    label: 'Recovered Without De-Emphasis',
+    unit: 'V',
+    parameters: {},
+  };
+  const recoveredWithDeemphasis: SignalData = {
+    samples: deNoisy,
+    samplingRate: fs,
+    time,
+    signalType: 'demodulated',
+    label: 'Recovered With Pre/De-Emphasis',
+    unit: 'V',
+    parameters: {},
+  };
+
+  const noiseSigWithout: SignalData = {
+    samples: measNo.errFull,
+    samplingRate: fs,
+    time,
+    signalType: 'channel_noise',
+    label: 'Output Noise (No De-Emphasis)',
+    unit: 'V',
+    parameters: {},
+  };
+  const noiseSigWith: SignalData = {
+    samples: measWith.errFull,
+    samplingRate: fs,
+    time,
+    signalType: 'channel_noise',
+    label: 'Output Noise (With De-Emphasis)',
+    unit: 'V',
+    parameters: {},
+  };
+
+  return {
+    message,
+    recoveredWithoutDeemphasis,
+    recoveredWithDeemphasis,
+    noiseSpectrumWithout: computeSingleSidedSpectrum(noiseSigWithout, { windowType: 'hann' }),
+    noiseSpectrumWith: computeSingleSidedSpectrum(noiseSigWith, { windowType: 'hann' }),
+    outputSnrWithoutDb: measNo.snrDb,
+    outputSnrWithDb: measWith.snrDb,
+    measuredImprovementDb,
+    theoreticalImprovementDb,
+    effectiveCarrierHz: fc,
+    effectiveSamplingRateHz: fs,
+    preEmphasisPeakGain: prePeak,
+    ifSnrPreDb,
+    thresholdWarning,
+  };
+}
+

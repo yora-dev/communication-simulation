@@ -6,9 +6,11 @@ import {
   Binary,
   BookOpen,
   Cpu,
+  Film,
   GitCompare,
   Layers,
   Radio,
+  RadioReceiver,
   ShieldCheck,
   Sliders,
   Waves,
@@ -26,6 +28,8 @@ export type NavPageId =
   | 'channel_lab'
   | 'system_sim'
   | 'compare'
+  | 'media_lab'
+  | 'superhet_lab'
   | 'chapter4_rx'
   | 'sampling_coding'
   | 'pulse_mod'
@@ -118,7 +122,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     {
       id: 'am_lab',
       title: 'AM Modulation & Demod',
-      subtitle: 'Conventional AM, DSB-SC, SSB, modulation index μ, envelope/coherent recovery & efficiency.',
+      subtitle: 'Conventional AM, DSB-SC, SSB-USB/LSB, VSB, envelope/Diode-RC/coherent recovery & efficiency.',
       icon: Radio,
     },
     {
@@ -141,20 +145,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     },
     {
       id: 'system_sim',
-      title: 'End-to-End System',
-      subtitle: 'Full 5-stage transmitter → channel → receiver pipeline sharing unified SignalData buffers.',
+      title: 'Custom End-to-End Chain',
+      subtitle: 'Guided & manual mod/demod method selection across waveforms and uploaded audio with compatibility checking.',
       icon: Workflow,
     },
     {
       id: 'compare',
-      title: 'AM vs FM Comparison',
-      subtitle: 'Side-by-side comparison under identical channel loss and SNR with bandwidth & fidelity trade-offs.',
+      title: 'Mod & Demod Comparison',
+      subtitle: 'Compare 2–4 modulation methods on the same input, or compare compatible demodulators on the same r(t).',
       icon: GitCompare,
+    },
+    {
+      id: 'media_lab',
+      title: 'Audio & Video Comm Lab',
+      subtitle: 'Upload real audio (≤ 30 s) or video (≤ 30 s) for modulation, AWGN, spectrogram, DCT/PCM & playback.',
+      icon: Film,
+    },
+    {
+      id: 'superhet_lab',
+      title: 'Superheterodyne Tuner & Rx',
+      subtitle: 'Tunable RF preselector, high-side LO mixer, image rejection (f_tune + 2f_IF), IF BPF, AGC & AM/FM demod.',
+      icon: RadioReceiver,
     },
     {
       id: 'chapter4_rx',
       title: 'Ch. 4: Receiver & Link Budget',
-      subtitle: 'Noise effects on AM/FM/PM, pre/post-detection SNR, Noise Figure, thermal sensitivity & Friis link budget.',
+      subtitle: 'Noise effects on AM/FM/PM, pre/post-detection SNR, FM pre/de-emphasis, Noise Figure & Friis link budget.',
       icon: ShieldCheck,
     },
     {

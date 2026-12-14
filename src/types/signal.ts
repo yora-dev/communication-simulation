@@ -5,15 +5,20 @@
 
 export type SignalStageType =
   | 'sinusoid'
+  | 'cosine'
+  | 'square'
+  | 'sawtooth'
   | 'triangular'
   | 'rectangular_pulse'
   | 'composite'
+  | 'transformed'
   | 'message'
   | 'carrier'
   | 'am_conventional'
   | 'am_dsb_sc'
   | 'am_ssb_usb'
   | 'am_ssb_lsb'
+  | 'am_vsb'
   | 'fm_modulated'
   | 'pm_modulated'
   | 'phase_deviation'
@@ -26,13 +31,74 @@ export type SignalStageType =
   | 'instantaneous_phase'
   | 'instantaneous_frequency';
 
-export type WaveformKind = 'sinusoid' | 'triangular' | 'rectangular_pulse';
+export type WaveformKind =
+  | 'sinusoid'
+  | 'cosine'
+  | 'square'
+  | 'sawtooth'
+  | 'triangular'
+  | 'rectangular_pulse';
+
+export type SignalCombineOp = 'add' | 'subtract' | 'multiply' | 'average';
+
+export type RectificationMode = 'none' | 'full_wave' | 'half_wave';
+
+export type CalculusOpMode = 'none' | 'derivative' | 'integral' | 'even_part' | 'odd_part';
+
+export interface SignalTransformOptions {
+  amplitudeScale: number;
+  invert: boolean;
+  dcShift: number;
+  rectification: RectificationMode;
+  timeShiftMs: number;
+  timeScaleFactor: number;
+  reverseTime: boolean;
+  periodicWrap: boolean;
+  calculusOp: CalculusOpMode;
+}
 
 export type WindowType = 'rectangular' | 'hann' | 'hamming' | 'blackman';
 
-export type AmMode = 'conventional' | 'dsb_sc' | 'ssb_usb' | 'ssb_lsb';
+export type AmMode = 'conventional' | 'dsb_sc' | 'ssb_usb' | 'ssb_lsb' | 'vsb';
 
-export type SystemModulationType = 'am_conventional' | 'am_dsb_sc' | 'am_ssb_usb' | 'fm' | 'pm';
+export type SystemModulationType =
+  | 'am_conventional'
+  | 'am_dsb_sc'
+  | 'am_ssb_usb'
+  | 'am_ssb_lsb'
+  | 'am_vsb'
+  | 'fm'
+  | 'pm';
+
+export type DemodulatorKind =
+  | 'envelope_analytic'
+  | 'envelope_diode_rc'
+  | 'coherent_product'
+  | 'costas_coherent'
+  | 'coherent_phasing'
+  | 'fm_analytic_diff'
+  | 'fm_quadrature'
+  | 'fm_pll'
+  | 'pm_coherent_phase'
+  | 'pm_limiter_integrator';
+
+export type SelectionInteractionMode = 'guided' | 'manual';
+
+export type ModulationGenerationMethod =
+  | 'direct_product'
+  | 'square_law'
+  | 'switching'
+  | 'balanced_multiplier'
+  | 'dual_am_balanced'
+  | 'ring_modulator'
+  | 'phasing_hartley'
+  | 'frequency_filter'
+  | 'weaver_third'
+  | 'vsb_complementary_filter'
+  | 'direct_vco'
+  | 'indirect_armstrong'
+  | 'direct_phase'
+  | 'indirect_armstrong_pm';
 
 export interface SignalData {
   samples: number[];
@@ -46,9 +112,13 @@ export interface SignalData {
 
 export interface ToneComponent {
   id: string;
+  waveform?: WaveformKind;
   amplitude: number; // Volts
   frequency: number; // Hz
   phaseDeg: number; // Degrees
+  dutyCycle?: number; // For rectangular_pulse in (0, 1]
+  polarity?: 'unipolar' | 'bipolar'; // For square / rectangular_pulse
+  sawtoothSlope?: 'rising' | 'falling'; // For sawtooth
   enabled: boolean;
 }
 
@@ -101,6 +171,8 @@ export interface HilbertAnalysis {
 
 export interface AmSimulationResult {
   mode: AmMode;
+  generationMethod?: ModulationGenerationMethod;
+  demodulatorType?: DemodulatorKind;
   message: SignalData;
   carrier: SignalData;
   modulated: SignalData;
@@ -143,6 +215,8 @@ export interface BesselTerm {
 }
 
 export interface FmSimulationResult {
+  generationMethod?: ModulationGenerationMethod;
+  demodulatorType?: DemodulatorKind;
   message: SignalData;
   carrier: SignalData;
   modulated: SignalData;
@@ -168,6 +242,8 @@ export interface FmSimulationResult {
 }
 
 export interface PmSimulationResult {
+  generationMethod?: ModulationGenerationMethod;
+  demodulatorType?: DemodulatorKind;
   message: SignalData;
   carrier: SignalData;
   modulated: SignalData;
@@ -242,6 +318,8 @@ export interface GuidedExperiment {
     | 'channel_lab'
     | 'system_sim'
     | 'compare'
+    | 'media_lab'
+    | 'superhet_lab'
     | 'chapter4_rx'
     | 'sampling_coding'
     | 'pulse_mod'

@@ -2,18 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
+import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
 import {
+  analyzeFmPreDeEmphasis,
   analyzeReceiverNoisePerformance,
+  computeCascadedNoiseFigure,
   computeLinkBudget,
   computeReceiverNoiseFigure,
   computeReceiverSensitivity,
   sweepReceiverSnrCurve,
   type NoiseFigureInputMode,
 } from '../receiver/chapter4';
-import type { SystemModulationType } from '../types/signal';
+import type { SystemModulationType, WaveformKind } from '../types/signal';
 
-type Chapter4Tab = 'noise_snr' | 'noise_figure' | 'sensitivity' | 'link_budget';
+type Chapter4Tab = 'noise_snr' | 'pre_emphasis' | 'noise_figure' | 'sensitivity' | 'link_budget';
 
 function formatWatts(w: number): string {
   if (!Number.isFinite(w) || w === 0) return '0 W';
@@ -32,6 +35,8 @@ export const Chapter4Page: React.FC = () => {
 
   // Tab 1: Analog Noise & Pre/Post SNR
   const [modType, setModType] = useState<SystemModulationType>('fm');
+  const [waveform, setWaveform] = useState<WaveformKind>('sinusoid');
+  const [dutyCycle, setDutyCycle] = useState(0.3);
   const [messageAmplitude, setMessageAmplitude] = useState(1.0);
   const [messageFrequency, setMessageFrequency] = useState(100);
   const [carrierFrequency, setCarrierFrequency] = useState(1500);
@@ -70,8 +75,24 @@ export const Chapter4Page: React.FC = () => {
   const [customSensitivityDbm, setCustomSensitivityDbm] = useState(-95);
   const [syncSensitivityFromCalc, setSyncSensitivityFromCalc] = useState(true);
 
+  // Tab 1B: FM Pre-emphasis & De-emphasis
+  const [peMessageFreqHz, setPeMessageFreqHz] = useState(800);
+  const [peCornerFreqHz, setPeCornerFreqHz] = useState(250);
+  const [peFmDevHz, setPeFmDevHz] = useState(1400);
+  const [peSnrDb, setPeSnrDb] = useState(14);
+
+  // Tab 2B: Cascaded Friis Noise Figure Stages
+  const [lnaGainDb, setLnaGainDb] = useState(18);
+  const [lnaNfDb, setLnaNfDb] = useState(1.2);
+  const [mixGainDb, setMixGainDb] = useState(-6);
+  const [mixNfDb, setMixNfDb] = useState(7.0);
+  const [ifGainDb, setIfGainDb] = useState(25);
+  const [ifNfDb, setIfNfDb] = useState(5.0);
+
   const handleReset = () => {
     setModType('fm');
+    setWaveform('sinusoid');
+    setDutyCycle(0.3);
     setMessageAmplitude(1.0);
     setMessageFrequency(100);
     setCarrierFrequency(1500);
@@ -103,6 +124,18 @@ export const Chapter4Page: React.FC = () => {
     setCarrierFreqMhz(915);
     setFadeMarginDb(0);
     setSyncSensitivityFromCalc(true);
+
+    setPeMessageFreqHz(800);
+    setPeCornerFreqHz(250);
+    setPeFmDevHz(1400);
+    setPeSnrDb(14);
+
+    setLnaGainDb(18);
+    setLnaNfDb(1.2);
+    setMixGainDb(-6);
+    setMixNfDb(7.0);
+    setIfGainDb(25);
+    setIfNfDb(5.0);
   };
 
   // Calculations
@@ -110,6 +143,8 @@ export const Chapter4Page: React.FC = () => {
     () =>
       analyzeReceiverNoisePerformance({
         modulationType: modType,
+        waveform,
+        dutyCycle,
         messageAmplitude,
         messageFrequency,
         carrierAmplitude: 1.0,
@@ -125,6 +160,8 @@ export const Chapter4Page: React.FC = () => {
       }),
     [
       modType,
+      waveform,
+      dutyCycle,
       messageAmplitude,
       messageFrequency,
       carrierFrequency,
@@ -141,6 +178,8 @@ export const Chapter4Page: React.FC = () => {
     () =>
       sweepReceiverSnrCurve({
         modulationType: modType,
+        waveform,
+        dutyCycle,
         messageAmplitude,
         messageFrequency,
         carrierAmplitude: 1.0,
@@ -155,6 +194,8 @@ export const Chapter4Page: React.FC = () => {
       }),
     [
       modType,
+      waveform,
+      dutyCycle,
       messageAmplitude,
       messageFrequency,
       carrierFrequency,
@@ -288,6 +329,30 @@ export const Chapter4Page: React.FC = () => {
     fadeMarginDb,
   ]);
 
+  const preDeResult = useMemo(
+    () =>
+      analyzeFmPreDeEmphasis({
+        messageFrequencyHz: peMessageFreqHz,
+        cornerFrequencyHz: peCornerFreqHz,
+        messageBandwidthHz: Math.max(1200, peMessageFreqHz * 1.4),
+        carrierFrequencyHz: 6000,
+        frequencyDeviationHz: peFmDevHz,
+        channelSnrDb: peSnrDb,
+        seed,
+      }),
+    [peMessageFreqHz, peCornerFreqHz, peFmDevHz, peSnrDb, seed]
+  );
+
+  const friisCascade = useMemo(
+    () =>
+      computeCascadedNoiseFigure([
+        { name: 'Stage 1: LNA Front-End', gainDb: lnaGainDb, noiseFigureDb: lnaNfDb },
+        { name: 'Stage 2: Mixer / Cable Loss', gainDb: mixGainDb, noiseFigureDb: mixNfDb },
+        { name: 'Stage 3: IF Amplifier', gainDb: ifGainDb, noiseFigureDb: ifNfDb },
+      ]),
+    [lnaGainDb, lnaNfDb, mixGainDb, mixNfDb, ifGainDb, ifNfDb]
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
@@ -306,7 +371,8 @@ export const Chapter4Page: React.FC = () => {
             {(
               [
                 { id: 'noise_snr', label: 'Noise & Pre/Post SNR' },
-                { id: 'noise_figure', label: 'Noise Figure' },
+                { id: 'pre_emphasis', label: 'FM Pre/De-Emphasis' },
+                { id: 'noise_figure', label: 'Noise Figure & Friis' },
                 { id: 'sensitivity', label: 'Sensitivity' },
                 { id: 'link_budget', label: 'Link Budget' },
               ] as const
@@ -353,6 +419,24 @@ export const Chapter4Page: React.FC = () => {
                 { value: 'pm', label: 'PM (Phase Demodulation)' },
               ]}
             />
+
+            <SelectControl
+              label="Modulating Signal Type"
+              value={waveform}
+              onChange={setWaveform}
+              options={WAVEFORM_OPTIONS}
+            />
+            {waveform === 'rectangular_pulse' && (
+              <SliderControl
+                label="Message Pulse Duty Cycle"
+                value={Math.round(dutyCycle * 100)}
+                min={10}
+                max={90}
+                step={5}
+                unit="%"
+                onChange={(v) => setDutyCycle(v / 100)}
+              />
+            )}
 
             <SliderControl
               label="Message Amplitude (A_m)"
@@ -657,6 +741,166 @@ export const Chapter4Page: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 1B: FM PRE-EMPHASIS & DE-EMPHASIS */}
+      {activeTab === 'pre_emphasis' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+            <h2 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
+              FM Pre-Emphasis &amp; De-Emphasis Filter
+            </h2>
+            <SliderControl
+              label="Test Tone Frequency (f_m)"
+              value={peMessageFreqHz}
+              min={200}
+              max={1200}
+              step={50}
+              unit="Hz"
+              onChange={setPeMessageFreqHz}
+            />
+            <SliderControl
+              label="Emphasis Breakpoint (f_1 = 1/2πτ)"
+              value={peCornerFreqHz}
+              min={80}
+              max={600}
+              step={10}
+              unit="Hz"
+              onChange={setPeCornerFreqHz}
+              hint="Smaller f_1 increases high-frequency boost & de-emphasis noise suppression."
+            />
+            <SliderControl
+              label="FM Frequency Deviation (Δf)"
+              value={peFmDevHz}
+              min={600}
+              max={2400}
+              step={100}
+              unit="Hz"
+              onChange={setPeFmDevHz}
+            />
+            <SliderControl
+              label="Channel Input SNR"
+              value={peSnrDb}
+              min={6}
+              max={28}
+              step={1}
+              unit="dB"
+              onChange={setPeSnrDb}
+            />
+
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1">
+              <div className="font-semibold text-slate-900">Why Pre/De-Emphasis Works in FM</div>
+              <p>
+                An FM discriminator converts flat RF AWGN into parabolic output noise PSD{' '}
+                <span className="font-mono">S_n(f) ∝ f²</span>. Boosting high-frequency audio with{' '}
+                <span className="font-mono">H_pre(f) = 1 + jf/f_1</span> before the modulator and
+                applying <span className="font-mono">H_de(f) = 1/(1 + jf/f_1)</span> after
+                demodulation leaves the signal flat while rolling off high-frequency FM noise.
+              </p>
+            </div>
+          </div>
+
+          <div className="xl:col-span-8 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-xs text-slate-500">Output SNR (Standard FM)</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                  {preDeResult.outputSnrWithoutDb.toFixed(2)} dB
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-xs text-slate-500">Output SNR (Pre + De-Emphasis)</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                  {preDeResult.outputSnrWithDb.toFixed(2)} dB
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                  |H_pre| = {preDeResult.preEmphasisPeakGain.toFixed(2)}× · SNR_IF ≈ {preDeResult.ifSnrPreDb.toFixed(1)} dB
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-3.5">
+                <div className="text-xs text-slate-500">Measured SNR Gain (Theory)</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-sky-700 mt-1">
+                  {preDeResult.measuredImprovementDb >= 0 ? '+' : ''}
+                  {preDeResult.measuredImprovementDb.toFixed(2)} dB
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                  Theory: +{preDeResult.theoreticalImprovementDb.toFixed(2)} dB
+                </div>
+              </div>
+            </div>
+
+            {preDeResult.thresholdWarning && (
+              <ValidationBanner
+                messages={[
+                  {
+                    severity: 'warning',
+                    code: 'FM_PREEMPH_THRESHOLD',
+                    message: preDeResult.thresholdWarning,
+                  },
+                ]}
+              />
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <SignalPlot
+                title="Demodulated Output Waveform: Standard FM vs De-Emphasized"
+                subtitle={`fm = ${peMessageFreqHz} Hz · Corner f1 = ${peCornerFreqHz} Hz`}
+                description="Compares recovered baseband waveforms under identical AWGN. Pre/de-emphasis reduces high-frequency hiss without distorting the message tone."
+                xLabel="Time (s)"
+                yLabel="Amplitude (V)"
+                defaultXRange={[0.01, 0.035]}
+                height={230}
+                traces={[
+                  {
+                    id: 'pe_no',
+                    label: 'Without De-Emphasis',
+                    x: preDeResult.recoveredWithoutDeemphasis.time,
+                    y: preDeResult.recoveredWithoutDeemphasis.samples,
+                    color: '#D97706',
+                    lineWidth: 1.5,
+                  },
+                  {
+                    id: 'pe_yes',
+                    label: 'With Pre/De-Emphasis',
+                    x: preDeResult.recoveredWithDeemphasis.time,
+                    y: preDeResult.recoveredWithDeemphasis.samples,
+                    color: '#059669',
+                    lineWidth: 2,
+                  },
+                ]}
+              />
+
+              <SignalPlot
+                title="Baseband Output Noise Spectrum: f² Growth vs De-Emphasis Roll-Off"
+                subtitle="Residual demodulator output noise PSD (dBV)"
+                description="Shows the characteristic rising triangular/parabolic FM noise floor without de-emphasis (amber) versus flattened/attenuated noise above f1 with de-emphasis (blue)."
+                xLabel="Frequency (Hz)"
+                yLabel="Noise Magnitude (dBV)"
+                yZeroLine={false}
+                defaultXRange={[0, Math.max(1500, peMessageFreqHz * 1.6)]}
+                height={230}
+                traces={[
+                  {
+                    id: 'ns_no',
+                    label: 'Noise Without De-Emphasis',
+                    x: preDeResult.noiseSpectrumWithout.frequencies,
+                    y: preDeResult.noiseSpectrumWithout.magnitudesDb,
+                    color: '#D97706',
+                    lineWidth: 1.4,
+                  },
+                  {
+                    id: 'ns_yes',
+                    label: 'Noise With De-Emphasis',
+                    x: preDeResult.noiseSpectrumWith.frequencies,
+                    y: preDeResult.noiseSpectrumWith.magnitudesDb,
+                    color: '#0284C7',
+                    lineWidth: 1.6,
+                  },
+                ]}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: RECEIVER NOISE FIGURE */}
       {activeTab === 'noise_figure' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -851,6 +1095,111 @@ export const Chapter4Page: React.FC = () => {
                 },
               ]}
             />
+
+            {/* Cascaded Friis Noise Figure Section */}
+            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    3-Stage Cascaded Receiver Friis Noise Figure
+                  </h3>
+                  <p className="text-xs text-slate-500 font-mono">
+                    F_total = F₁ + (F₂ − 1)/G₁ + (F₃ − 1)/(G₁·G₂)
+                  </p>
+                </div>
+                <div className="text-right font-mono tabular-nums">
+                  <div className="text-sm font-bold text-sky-700">
+                    Total NF = {friisCascade.totalNoiseFigureDb.toFixed(2)} dB (F ={' '}
+                    {friisCascade.totalNoiseFactorF.toFixed(3)})
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Net Chain Gain = {friisCascade.totalGainDb.toFixed(1)} dB
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-3 rounded border border-slate-200 bg-slate-50/70 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800">Stage 1: LNA Front-End</div>
+                  <SliderControl
+                    label="LNA Gain (G₁)"
+                    value={lnaGainDb}
+                    min={0}
+                    max={30}
+                    step={1}
+                    unit="dB"
+                    onChange={setLnaGainDb}
+                  />
+                  <SliderControl
+                    label="LNA Noise Figure (NF₁)"
+                    value={lnaNfDb}
+                    min={0.3}
+                    max={10}
+                    step={0.1}
+                    unit="dB"
+                    onChange={setLnaNfDb}
+                  />
+                </div>
+                <div className="p-3 rounded border border-slate-200 bg-slate-50/70 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800">Stage 2: Mixer / Loss</div>
+                  <SliderControl
+                    label="Mixer Gain (G₂)"
+                    value={mixGainDb}
+                    min={-15}
+                    max={15}
+                    step={1}
+                    unit="dB"
+                    onChange={setMixGainDb}
+                  />
+                  <SliderControl
+                    label="Mixer Noise Figure (NF₂)"
+                    value={mixNfDb}
+                    min={1}
+                    max={15}
+                    step={0.5}
+                    unit="dB"
+                    onChange={setMixNfDb}
+                  />
+                </div>
+                <div className="p-3 rounded border border-slate-200 bg-slate-50/70 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800">Stage 3: IF Amplifier</div>
+                  <SliderControl
+                    label="IF Gain (G₃)"
+                    value={ifGainDb}
+                    min={0}
+                    max={40}
+                    step={1}
+                    unit="dB"
+                    onChange={setIfGainDb}
+                  />
+                  <SliderControl
+                    label="IF Noise Figure (NF₃)"
+                    value={ifNfDb}
+                    min={1}
+                    max={15}
+                    step={0.5}
+                    unit="dB"
+                    onChange={setIfNfDb}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
+                {friisCascade.stageContributions.map((st) => (
+                  <div
+                    key={st.name}
+                    className="p-2.5 rounded border border-slate-200 flex items-center justify-between"
+                  >
+                    <span className="text-slate-700 font-sans font-medium truncate pr-2">
+                      {st.name}
+                    </span>
+                    <span className="text-slate-900 font-semibold shrink-0">
+                      ΔF = {st.contributionF.toFixed(3)} ({st.percentShare.toFixed(1)}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
