@@ -4,6 +4,7 @@ import { SelectControl, SliderControl } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
 import { SignalPlot } from '../components/SignalPlot';
+import { SuperhetBlockDiagram } from '../components/SuperhetBlockDiagram';
 import { runSuperheterodyneSimulation, type SuperhetDemodMode } from '../receiver/superhet';
 import type { WaveformKind } from '../types/signal';
 
@@ -93,6 +94,8 @@ export const SuperhetPage: React.FC = () => {
   const fImage = receiverTuneFreqHz + 2 * ifFrequencyHz;
   const fLo = receiverTuneFreqHz + ifFrequencyHz;
   const imageLeaks = rfPreselectorBwHz > 2.2 * ifFrequencyHz;
+  const effectiveIfBwHz =
+    mode === 'fm' ? Math.max(ifFilterBwHz, 2 * (fmDeviationHz + 150)) : ifFilterBwHz;
 
   return (
     <div className="space-y-4">
@@ -290,6 +293,26 @@ export const SuperhetPage: React.FC = () => {
         </div>
 
         <div className="xl:col-span-8 space-y-4">
+          <SuperhetBlockDiagram
+            mode={mode}
+            desiredStationFreqHz={desiredStationFreqHz}
+            adjacentStationFreqHz={desiredStationFreqHz + 1400}
+            receiverTuneFreqHz={receiverTuneFreqHz}
+            ifFrequencyHz={ifFrequencyHz}
+            localOscillatorFreqHz={result.localOscillatorFreqHz}
+            imageFreqHz={result.imageFreqHz}
+            rfPreselectorBwHz={rfPreselectorBwHz}
+            ifFilterBwHz={effectiveIfBwHz}
+            desiredInIfHz={result.desiredInIfHz}
+            imageInIfHz={result.imageInIfHz}
+            adjacentInIfHz={result.adjacentInIfHz}
+            imageRejectionRatioDb={result.imageRejectionRatioDb}
+            adjacentRejectionDb={result.adjacentRejectionDb}
+            agcEnabled={agcEnabled}
+            imageLeaks={imageLeaks}
+            correlation={result.reconstructionCorrelation}
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <SignalPlot
               title="1. Antenna RF Input vs RF Preselector Output Spectrum"
