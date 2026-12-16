@@ -17,16 +17,16 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenTheor
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="commlab-help-title"
     >
-      <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[88vh] overflow-y-auto shadow-lg">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 sticky top-0 bg-white z-10">
-          <div className="flex items-center gap-2">
-            <HelpCircle className="w-4 h-4 text-sky-600" />
-            <h2 id="commlab-help-title" className="text-sm font-bold text-slate-900">
+      <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-lg">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200 sticky top-0 bg-white z-10">
+          <div className="flex items-center gap-2 min-w-0">
+            <HelpCircle className="w-4 h-4 text-sky-600 shrink-0" />
+            <h2 id="commlab-help-title" className="text-sm font-bold text-slate-900 leading-snug">
               CommLab Student Guide &amp; Lab Manual (ECEG-3174)
             </h2>
           </div>
@@ -34,13 +34,13 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenTheor
             type="button"
             onClick={onClose}
             aria-label="Close help dialog"
-            className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-slate-800 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 text-xs text-slate-700 leading-relaxed">
+        <div className="p-4 sm:p-5 space-y-5 text-xs text-slate-700 leading-relaxed">
           {/* Section 1: End-to-End Architecture */}
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-slate-900">
@@ -223,22 +223,22 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenTheor
           </div>
         </div>
 
-        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {onOpenTheory && (
               <>
                 <button
                   type="button"
                   onClick={() => jumpToTheory('theory')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-md"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-md whitespace-nowrap shrink-0"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-sky-600" />
+                  <BookOpen className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                   Open Theory Reference
                 </button>
                 <button
                   type="button"
                   onClick={() => jumpToTheory('experiments')}
-                  className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-md"
+                  className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 rounded-md whitespace-nowrap shrink-0"
                 >
                   Open Guided Experiments
                 </button>
@@ -248,7 +248,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenTheor
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-md"
+            className="px-4 py-1.5 text-xs font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-md whitespace-nowrap shrink-0"
           >
             Got It
           </button>

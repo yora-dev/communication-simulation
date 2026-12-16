@@ -27,8 +27,8 @@ export const SliderControl: React.FC<SliderControlProps> = ({
 }) => {
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-medium text-slate-700 truncate">{label}</label>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <label className="text-xs font-medium text-slate-700 min-w-0 leading-snug">{label}</label>
         <div className="flex items-center gap-1 shrink-0">
           <input
             type="number"
@@ -41,9 +41,9 @@ export const SliderControl: React.FC<SliderControlProps> = ({
               const parsed = parseFloat(e.target.value);
               if (!Number.isNaN(parsed)) onChange(parsed);
             }}
-            className="w-20 px-1.5 py-0.5 text-right text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded text-slate-900 focus:outline-none focus:border-sky-600"
+            className="w-16 sm:w-20 px-1.5 py-0.5 text-right text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded text-slate-900 focus:outline-none focus:border-sky-600"
           />
-          <span className="text-[11px] font-mono text-slate-500 min-w-[24px]">{unit}</span>
+          <span className="text-[11px] font-mono text-slate-500 min-w-[22px]">{unit}</span>
         </div>
       </div>
       <input

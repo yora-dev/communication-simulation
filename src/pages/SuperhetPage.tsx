@@ -120,6 +120,26 @@ export const SuperhetPage: React.FC = () => {
         </button>
       </div>
 
+      <SuperhetBlockDiagram
+        mode={mode}
+        desiredStationFreqHz={desiredStationFreqHz}
+        adjacentStationFreqHz={desiredStationFreqHz + 1400}
+        receiverTuneFreqHz={receiverTuneFreqHz}
+        ifFrequencyHz={ifFrequencyHz}
+        localOscillatorFreqHz={result.localOscillatorFreqHz}
+        imageFreqHz={result.imageFreqHz}
+        rfPreselectorBwHz={rfPreselectorBwHz}
+        ifFilterBwHz={effectiveIfBwHz}
+        desiredInIfHz={result.desiredInIfHz}
+        imageInIfHz={result.imageInIfHz}
+        adjacentInIfHz={result.adjacentInIfHz}
+        imageRejectionRatioDb={result.imageRejectionRatioDb}
+        adjacentRejectionDb={result.adjacentRejectionDb}
+        agcEnabled={agcEnabled}
+        imageLeaks={imageLeaks}
+        correlation={result.reconstructionCorrelation}
+      />
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
           <SelectControl
@@ -271,7 +291,7 @@ export const SuperhetPage: React.FC = () => {
               unit="dB"
               onChange={setAttenuationDb}
             />
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <label className="inline-flex items-center gap-1.5 text-slate-700">
                 <input
                   type="checkbox"
@@ -293,26 +313,6 @@ export const SuperhetPage: React.FC = () => {
         </div>
 
         <div className="xl:col-span-8 space-y-4">
-          <SuperhetBlockDiagram
-            mode={mode}
-            desiredStationFreqHz={desiredStationFreqHz}
-            adjacentStationFreqHz={desiredStationFreqHz + 1400}
-            receiverTuneFreqHz={receiverTuneFreqHz}
-            ifFrequencyHz={ifFrequencyHz}
-            localOscillatorFreqHz={result.localOscillatorFreqHz}
-            imageFreqHz={result.imageFreqHz}
-            rfPreselectorBwHz={rfPreselectorBwHz}
-            ifFilterBwHz={effectiveIfBwHz}
-            desiredInIfHz={result.desiredInIfHz}
-            imageInIfHz={result.imageInIfHz}
-            adjacentInIfHz={result.adjacentInIfHz}
-            imageRejectionRatioDb={result.imageRejectionRatioDb}
-            adjacentRejectionDb={result.adjacentRejectionDb}
-            agcEnabled={agcEnabled}
-            imageLeaks={imageLeaks}
-            correlation={result.reconstructionCorrelation}
-          />
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <SignalPlot
               title="1. Antenna RF Input vs RF Preselector Output Spectrum"

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -19,7 +19,6 @@ import {
   Sliders,
   Waves,
   Workflow,
-  X,
 } from 'lucide-react';
 import { useGlobalWaveMotion } from './utils/waveMotion';
 import { HelpModal } from './components/HelpModal';
@@ -89,6 +88,7 @@ export default function App() {
   const [activePage, setActivePage] = useState<NavPageId>('dashboard');
   const [theoryTab, setTheoryTab] = useState<'experiments' | 'theory'>('experiments');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
 
   const [signalPreset, setSignalPreset] = useState<SignalLabPreset | null>(null);
@@ -98,6 +98,16 @@ export default function App() {
   const [systemPreset, setSystemPreset] = useState<SystemSimPreset | null>(null);
   const [comparePreset, setComparePreset] = useState<ComparePreset | null>(null);
   const { globalPlaying, speed, toggleGlobal, setSpeed } = useGlobalWaveMotion();
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   const handleNavigate = (page: NavPageId) => {
     setActivePage(page);
@@ -138,17 +148,24 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col overflow-x-clip">
       {/* Top Navigation Bar: 3-zone contract */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-6 h-14 flex items-center justify-between gap-8">
-        <div className="flex items-center gap-3 shrink-0">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-3 sm:gap-4 lg:gap-8">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                setDesktopSidebarOpen((v) => !v);
+              } else {
+                setMobileMenuOpen((v) => !v);
+              }
+            }}
             aria-label="Toggle navigation sidebar"
-            className="lg:hidden p-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+            title="Toggle navigation sidebar"
+            className="p-1.5 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
           >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            <Menu className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -159,7 +176,7 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+        <nav className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-medium text-slate-600">
           <button
             type="button"
             onClick={() => handleNavigate('signal_lab')}
@@ -217,7 +234,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => handleNavigate('system_sim')}
-            className="px-3.5 py-1.5 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+            className="px-2.5 sm:px-3.5 py-1.5 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors whitespace-nowrap shrink-0"
           >
             End-to-End Link
           </button>
@@ -225,11 +242,25 @@ export default function App() {
       </header>
 
       <div className="flex-1 flex relative">
+        {mobileMenuOpen && (
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 top-14 bg-slate-900/20 z-10 lg:hidden"
+            aria-hidden="true"
+          />
+        )}
+
         {/* Sidebar */}
         <aside
           className={`${
-            mobileMenuOpen ? 'block fixed inset-y-14 left-0 z-20 overflow-y-auto' : 'hidden'
-          } lg:block w-60 shrink-0 bg-white border-r border-slate-200 p-3 space-y-4`}
+            mobileMenuOpen
+              ? 'block fixed top-14 bottom-0 left-0 max-w-[85vw] z-20 overflow-y-auto shadow-lg lg:shadow-none'
+              : 'hidden'
+          } ${
+            desktopSidebarOpen
+              ? 'lg:block lg:static lg:top-auto lg:bottom-auto lg:left-auto lg:max-w-none'
+              : 'lg:hidden'
+          } w-60 shrink-0 bg-white border-r border-slate-200 p-3 space-y-4`}
         >
           {SIDEBAR_GROUPS.map((group) => (
             <div key={group.groupLabel} className="space-y-1">
@@ -305,7 +336,7 @@ export default function App() {
         </aside>
 
         {/* Main Workspace */}
-        <main className="flex-1 min-w-0 p-4 lg:p-6 max-w-[1440px]">
+        <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6">
           {activePage === 'dashboard' && <DashboardPage onNavigate={handleNavigate} />}
           {activePage === 'signal_lab' && <SignalLabPage preset={signalPreset} />}
           {activePage === 'am_lab' && (

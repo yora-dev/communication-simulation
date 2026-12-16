@@ -30,6 +30,7 @@ export const ConstellationPlot: React.FC<ConstellationPlotProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(380);
+  const effectiveHeight = Math.min(height, Math.max(220, Math.round(width * 0.92)));
 
   const axisLimit = useMemo(() => {
     let maxVal = 1.2;
@@ -190,7 +191,7 @@ export const ConstellationPlot: React.FC<ConstellationPlotProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderCanvas(canvas, width, height, dpr, false);
+    renderCanvas(canvas, width, effectiveHeight, dpr, false);
   });
 
   const handleExport = () => {
@@ -205,23 +206,23 @@ export const ConstellationPlot: React.FC<ConstellationPlotProps> = ({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 truncate">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-slate-900 leading-snug">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5 break-words">{subtitle}</p>}
         </div>
         <button
           type="button"
           onClick={handleExport}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0 whitespace-nowrap"
         >
           <Download className="w-3.5 h-3.5" />
           PNG
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 mb-2">
+      <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-slate-700 mb-2">
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block w-2.5 h-2.5 rounded-full bg-slate-900" />
           Ideal Symbol
@@ -237,7 +238,11 @@ export const ConstellationPlot: React.FC<ConstellationPlotProps> = ({
       </div>
 
       <div ref={containerRef} className="w-full">
-        <canvas ref={canvasRef} style={{ width: '100%', height: `${height}px` }} className="block" />
+        <canvas
+          ref={canvasRef}
+          style={{ width: '100%', height: `${effectiveHeight}px` }}
+          className="block touch-pan-y"
+        />
       </div>
 
       {description && (

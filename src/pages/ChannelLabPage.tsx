@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Download, RotateCcw } from 'lucide-react';
 import { applyChannelEffects } from '../channel/channel';
 import { generateMessageByKind } from '../channel/endToEnd';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
@@ -132,6 +133,80 @@ export const ChannelLabPage: React.FC = () => {
           Reset
         </button>
       </div>
+
+      <BlockDiagramCard
+        title="Attenuating AWGN Channel Model: r(t) = G · s(t) + n(t)"
+        subtitle="Propagation loss multiplies signal voltage by G before deterministic Box-Muller Gaussian noise adds in"
+        rightBadge={`G = ${result.channel.linearGain.toFixed(3)} · SNR_meas = ${Number.isFinite(result.channel.measuredSnrDb) ? result.channel.measuredSnrDb.toFixed(2) + ' dB' : '∞'}`}
+        defaultSelectedId="summer"
+        nodes={[
+          {
+            id: 'tx_src',
+            title: sourceKind === 'sinusoid' ? `Test (${carrierFreq} Hz)` : `${sourceKind.toUpperCase()} Signal`,
+            metric: `P_in = ${result.channel.signalPowerBeforeAtten.toFixed(4)} W`,
+            subtext: waveform.replace('_', ' '),
+            formula: 'E[s²(t)] = P_in',
+            glyph: 'wave',
+            tone: 'slate',
+            arrowLabel: 's(t)',
+            arrowSubLabel: `${result.channel.signalPowerBeforeAtten.toFixed(3)} W`,
+            detailTitle: '1. Transmitted Signal s(t)',
+            detailText: `Input signal with unattenuated mean-square power P_in = ${result.channel.signalPowerBeforeAtten.toFixed(5)} W.`,
+          },
+          {
+            id: 'atten',
+            title: 'Path Loss (× G)',
+            metric: `-${attenuationDb.toFixed(1)} dB`,
+            subtext: `G = ${result.channel.linearGain.toFixed(3)}`,
+            formula: 'G = 10^(-L_dB / 20)',
+            glyph: 'amp',
+            tone: 'sky',
+            arrowLabel: 'G·s(t)',
+            arrowSubLabel: `${result.channel.signalPowerAfterAtten.toFixed(3)} W`,
+            detailTitle: '2. Linear Propagation Attenuation',
+            detailText: `Scales waveform amplitude by G = 10^(-${attenuationDb}/20) = ${result.channel.linearGain.toFixed(4)}, dropping power to ${result.channel.signalPowerAfterAtten.toFixed(5)} W.`,
+          },
+          {
+            id: 'summer',
+            title: 'AWGN Summer',
+            kind: 'summer',
+            metric: noiseEnabled ? `SNR ${snrDb} dB` : 'Noise OFF',
+            formula: 'r(t) = G·s(t) + n(t)',
+            tone: noiseEnabled ? 'amber' : 'slate',
+            arrowLabel: 'r(t)',
+            arrowSubLabel: noiseEnabled ? `+ n(t)` : 'clean',
+            detailTitle: '3. Additive Channel Summation Node',
+            detailText: noiseEnabled
+              ? `Sums attenuated signal G·s(t) with zero-mean white Gaussian noise n(t) calibrated to P_s / 10^(SNR/10).`
+              : 'Noise disabled: passes attenuated signal G·s(t) cleanly without AWGN.',
+          },
+          {
+            id: 'rx_out',
+            title: 'Channel Output',
+            metric: `P_n = ${result.channel.noisePowerMeasured.toExponential(2)} W`,
+            subtext: Number.isFinite(result.channel.measuredSnrDb) ? `SNR ${result.channel.measuredSnrDb.toFixed(2)} dB` : 'Noise-Free',
+            formula: 'SNR = 10log10(P_s/P_n)',
+            glyph: 'threshold',
+            tone: 'emerald',
+            detailTitle: '4. Received Passband Signal r(t)',
+            detailText: `Output waveform r(t) = G·s(t) + n(t) entering the receiver front-end.`,
+          },
+        ]}
+        sideBranches={[
+          {
+            id: 'noise_gen',
+            targetNodeId: 'summer',
+            title: 'Box-Muller AWGN',
+            metric: noiseEnabled ? `Seed #${seed}` : 'Bypassed',
+            subtext: noiseEnabled ? `σ = ${Math.sqrt(result.channel.noisePowerMeasured).toFixed(4)} V` : 'σ = 0 V',
+            formula: 'n ~ N(0, σ²)',
+            glyph: 'noise',
+            tone: noiseEnabled ? 'amber' : 'slate',
+            detailTitle: 'Seeded Gaussian Noise Generator n(t)',
+            detailText: `Generates independent zero-mean Gaussian samples across [0, fs/2] using Mulberry32 PRNG seed ${seed} for reproducible SNR experiments.`,
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { ConstellationPlot } from '../components/ConstellationPlot';
 import { SelectControl, SliderControl } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
@@ -67,6 +68,78 @@ export const OfdmPage: React.FC = () => {
           Reset
         </button>
       </div>
+
+      <BlockDiagramCard
+        title="OFDM Transceiver Block Diagram (IFFT Synthesis, Cyclic Prefix & FFT Recovery)"
+        subtitle="Maps bits to parallel subcarriers, transforms to time domain via N-point IFFT, guards with CP, and recovers via FFT"
+        rightBadge={`N_sc = ${numSubcarriers} ${subcarrierMod.toUpperCase()} · CP = ${effectiveCp} (${result.cpOverheadPercent.toFixed(1)}%) · BW = ${result.totalBandwidthHz} Hz`}
+        defaultSelectedId="of_ifft"
+        nodes={[
+          {
+            id: 'of_map',
+            title: `${subcarrierMod.toUpperCase()} + S/P`,
+            metric: `${numSubcarriers} subcarriers`,
+            subtext: `Δf = ${subcarrierSpacingHz} Hz`,
+            formula: 'X[0 … N−1]',
+            glyph: 'constellation',
+            tone: 'slate',
+            arrowLabel: 'X[k]',
+            arrowSubLabel: `N=${numSubcarriers}`,
+            detailTitle: '1. Bit Mapping & Serial-to-Parallel Conversion',
+            detailText: `Maps incoming bits into ${numSubcarriers} parallel ${subcarrierMod.toUpperCase()} frequency-domain subcarrier symbols X[0…${numSubcarriers - 1}].`,
+          },
+          {
+            id: 'of_ifft',
+            title: `${numSubcarriers}-pt IFFT`,
+            metric: `T_u = ${result.usefulSymbolDurationMs.toFixed(2)} ms`,
+            subtext: 'Orthogonal Sum',
+            formula: 'x[n] = (1/N)Σ X[k]e^(j2πkn/N)',
+            glyph: 'ifft',
+            tone: 'sky',
+            arrowLabel: 'x[n]',
+            arrowSubLabel: `Δf=${subcarrierSpacingHz}Hz`,
+            detailTitle: '2. Inverse FFT Multicarrier Modulator',
+            detailText: `Synthesizes composite time-domain waveform x[n] by summing ${numSubcarriers} orthogonal subcarriers spaced by Δf = 1/T_u = ${subcarrierSpacingHz} Hz.`,
+          },
+          {
+            id: 'of_cp',
+            title: `Add CP + AWGN`,
+            metric: `+${effectiveCp} smp CP`,
+            subtext: noiseEnabled ? `Eb/N0 ${ebN0Db} dB` : 'Noise OFF',
+            formula: `T_sym = ${result.totalSymbolDurationMs.toFixed(2)} ms`,
+            glyph: 'delay',
+            tone: noiseEnabled ? 'amber' : 'violet',
+            arrowLabel: 'r[n]',
+            arrowSubLabel: `CP ${result.cpOverheadPercent.toFixed(0)}%`,
+            detailTitle: '3. Cyclic Prefix Insertion & AWGN Channel',
+            detailText: `Prepends the last ${effectiveCp} samples (${result.cpDurationMs.toFixed(3)} ms, ${result.cpOverheadPercent.toFixed(1)}% overhead) to form guard interval [-T_CP, 0) before AWGN.`,
+          },
+          {
+            id: 'of_fft',
+            title: `Strip CP + FFT`,
+            metric: `${numSubcarriers}-pt FFT`,
+            subtext: `PAPR ${result.paprDb.toFixed(1)} dB`,
+            formula: 'Y[k] = Σ r[n]e^(-j2πkn/N)',
+            glyph: 'fft',
+            tone: 'violet',
+            arrowLabel: 'Y[k]',
+            arrowSubLabel: 'ICI-free',
+            detailTitle: '4. Cyclic Prefix Removal & FFT Demodulator',
+            detailText: `Discards the ${effectiveCp}-sample CP and takes ${numSubcarriers}-point FFT over [0, T_u) to separate all subcarriers without inter-carrier interference.`,
+          },
+          {
+            id: 'of_demap',
+            title: 'P/S & Demap',
+            metric: `BER ${(result.measuredBer * 100).toFixed(2)}%`,
+            subtext: `${result.bitErrors} bit errs`,
+            formula: `${(result.dataBitRateBps / 1000).toFixed(1)} kbps net`,
+            glyph: 'encoder',
+            tone: 'emerald',
+            detailTitle: '5. Subcarrier Decision & Bit Recovery',
+            detailText: `Decodes received constellation symbols Y[k] across 64 OFDM symbols (${result.totalBits} total bits tested).`,
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">

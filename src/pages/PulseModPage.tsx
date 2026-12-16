@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { SignalPlot } from '../components/SignalPlot';
@@ -90,6 +91,65 @@ export const PulseModPage: React.FC = () => {
           Reset
         </button>
       </div>
+
+      <BlockDiagramCard
+        title="Analog Pulse Modulation Chain: PAM, PWM & PPM Synthesis"
+        subtitle="Samples m(t) at rate f_s and converts sample amplitude into pulse height (PAM), width (PWM), or timing shift (PPM)"
+        rightBadge={`f_s = ${pulseRateHz} Hz · T_s = ${(1000 / pulseRateHz).toFixed(2)} ms · Depth = ${(modulationDepth * 100).toFixed(0)}%`}
+        defaultSelectedId="pm_gen"
+        nodes={[
+          {
+            id: 'pm_src',
+            title: 'Message m(t)',
+            metric: `${messageFreqHz} Hz (${messageAmplitude.toFixed(1)} V)`,
+            subtext: waveform.replace('_', ' '),
+            formula: `Am = ${messageAmplitude.toFixed(1)} V`,
+            glyph: 'wave',
+            tone: 'slate',
+            arrowLabel: 'm(t)',
+            arrowSubLabel: `${messageFreqHz}Hz`,
+            detailTitle: '1. Analog Baseband Input',
+            detailText: `Continuous ${waveform.replace('_', ' ')} message at ${messageFreqHz} Hz before periodic sampling.`,
+          },
+          {
+            id: 'pm_smp',
+            title: pamMode === 'flat_top' ? 'Sample & Hold' : 'Natural Sampler',
+            metric: `f_s = ${pulseRateHz} Hz`,
+            subtext: pulseRateHz < 2 * messageFreqHz ? 'Aliasing (<2·fm)' : `T_s = ${(1000 / pulseRateHz).toFixed(2)} ms`,
+            formula: 'Ts = 1/fs, Ramp Comp.',
+            glyph: 'sampler',
+            tone: pulseRateHz < 2 * messageFreqHz ? 'amber' : 'sky',
+            arrowLabel: 'm(kTs)',
+            arrowSubLabel: `Ts=${(1000 / pulseRateHz).toFixed(1)}ms`,
+            detailTitle: '2. Pulse Sampling & Sawtooth Ramp Comparator',
+            detailText: `Samples m(t) at ${pulseRateHz} Hz for PAM and compares m(t) against a periodic ramp for PWM edge modulation.`,
+          },
+          {
+            id: 'pm_gen',
+            title: 'PAM / PWM / PPM',
+            metric: `Peak ${pulseAmplitude.toFixed(1)} V`,
+            subtext: `Base Duty ${(baseDutyCycle * 100).toFixed(0)}%`,
+            formula: 'Height | Width | Delay',
+            glyph: 'quantizer',
+            tone: 'violet',
+            arrowLabel: 'pulses',
+            arrowSubLabel: `Depth ${(modulationDepth * 100).toFixed(0)}%`,
+            detailTitle: '3. Parallel Pulse Train Generators',
+            detailText: `PAM scales pulse amplitude; PWM varies pulse width around ${(baseDutyCycle * 100).toFixed(0)}% duty; PPM triggers narrow pulses on the falling edge of PWM.`,
+          },
+          {
+            id: 'pm_rec',
+            title: 'LPF / Integrator Rx',
+            metric: 'Amplitude vs Timing',
+            subtext: 'Baseband Recovery',
+            formula: 'PPM→PWM→LPF→m̂(t)',
+            glyph: 'lpf',
+            tone: 'emerald',
+            detailTitle: '4. Receiver Reconstruction Principle',
+            detailText: `PAM & PWM recover m(t) via lowpass filtering (with sinc droop correction for flat-top PAM), while PPM converts pulse delay back to PWM/voltage before LPF.`,
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">

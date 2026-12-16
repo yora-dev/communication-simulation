@@ -377,9 +377,9 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
   return (
     <div className="space-y-4">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Module 1: Signal Processing Lab</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">Module 1: Signal Processing Lab</h1>
           <p className="text-xs text-slate-500">
             Sin, cos, square, sawtooth & triangular synthesis · Multi-signal mixing · Signal
             operations & transforms · FFT, spectrogram, phasor & Hilbert analysis
@@ -387,7 +387,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             {(
               [
                 { id: 'time_freq', label: 'Time & Spectrum' },
@@ -400,7 +400,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
                   activeSubTab === tab.id
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -414,7 +414,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
@@ -426,7 +426,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left Control Panel */}
-        <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+        <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
@@ -837,7 +837,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <SelectControl<RectificationMode>
                     label="Rectification"
                     value={transformOpts.rectification}
@@ -886,7 +886,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
               onChange={setDuration}
             />
 
-            <div className="flex items-center justify-between text-xs pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
               <label className="inline-flex items-center gap-1.5 text-slate-700">
                 <input
                   type="checkbox"
@@ -931,7 +931,7 @@ export const SignalLabPage: React.FC<SignalLabPageProps> = ({ preset }) => {
                 { value: 'blackman', label: 'Blackman (Ultra-low sidelobes)' },
               ]}
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <SelectControl
                 label="Zero Padding"
                 value={String(zeroPadFactor)}

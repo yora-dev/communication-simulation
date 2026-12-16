@@ -207,13 +207,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-lg p-6">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="max-w-3xl">
             <p className="text-xs font-mono text-sky-700 font-medium mb-1">
               ECEG-3174 · Introduction to Communication Systems
             </p>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-snug">
               Interactive Signal & Communication Systems Laboratory
             </h1>
             <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
@@ -239,7 +239,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
             Communication System Signal Path
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 items-stretch">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-stretch">
             {CHAIN_STAGES.map((stage, idx) => (
               <div key={stage.step} className="flex items-stretch gap-2">
                 <button
@@ -251,11 +251,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                   <div className="text-sm font-semibold text-slate-900 group-hover:text-sky-700 mt-0.5">
                     {stage.title}
                   </div>
-                  <div className="text-[11px] font-mono text-sky-700 mt-1">{stage.formula}</div>
+                  <div className="text-[11px] font-mono text-sky-700 mt-1 break-words">{stage.formula}</div>
                   <p className="text-xs text-slate-600 mt-1.5 leading-snug">{stage.detail}</p>
                 </button>
                 {idx < CHAIN_STAGES.length - 1 && (
-                  <div className="hidden md:flex items-center text-slate-400 shrink-0">
+                  <div className="hidden lg:flex items-center text-slate-400 shrink-0">
                     <ArrowRight className="w-4 h-4" />
                   </div>
                 )}

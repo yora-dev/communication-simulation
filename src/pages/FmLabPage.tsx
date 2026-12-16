@@ -6,6 +6,7 @@ import {
   runGenerationComparison,
 } from '../channel/endToEnd';
 import { AudioPlayerBar } from '../components/AudioPlayerBar';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import {
@@ -477,9 +478,9 @@ export const FmLabPage: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Module 3: FM Modulation &amp; Demodulation</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">Module 3: FM Modulation &amp; Demodulation</h1>
           <p className="text-xs text-slate-500">
             Select &amp; compare Direct VCO vs Armstrong ×N FM generation and Discriminator,
             Quadrature &amp; PLL detectors
@@ -487,11 +488,11 @@ export const FmLabPage: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
               onClick={() => setLabView('single')}
-              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 labView === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -532,6 +533,72 @@ export const FmLabPage: React.FC<{
       </div>
 
       <ValidationBanner messages={validationIssues} />
+
+      {labView === 'single' && result && (
+        <BlockDiagramCard
+          title="FM Modulation & Demodulation Block Diagram"
+          subtitle="Constant-envelope angle modulation: Direct VCO or Indirect Armstrong ×N synthesis → Discriminator / Quadrature / PLL recovery"
+          rightBadge={`β = ${result.theoretical.modulationIndexBeta.toFixed(2)} · Carson BW = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`}
+          defaultSelectedId="fm_mod"
+          nodes={[
+            {
+              id: 'src',
+              title: 'Message m(t)',
+              metric: sourceKind === 'audio' ? 'Audio Clip' : `${messageFrequency} Hz`,
+              subtext: sourceKind === 'audio' ? 'Baseband' : waveform.replace('_', ' '),
+              formula: '∫m(τ)dτ → θ(t)',
+              glyph: 'wave',
+              tone: 'slate',
+              arrowLabel: 'm(t)',
+              arrowSubLabel: `fm=${messageFrequency}Hz`,
+              detailTitle: '1. Baseband Message Source',
+              detailText: `Feeds instantaneous frequency or phase integration stage at ${sourceKind === 'audio' ? 'audio baseband' : `${messageFrequency} Hz`}.`,
+            },
+            {
+              id: 'fm_mod',
+              title: generationMethod === 'indirect_armstrong' ? `NBFM + ×${armstrongMultiplierN}` : 'Direct VCO FM',
+              metric: `Δf = ${frequencyDeviationHz} Hz`,
+              subtext: `fc = ${carrierFrequency} Hz`,
+              formula: 'Ac·cos(ωc t + 2πkf∫m)',
+              glyph: 'vco',
+              tone: 'sky',
+              arrowLabel: 's_FM(t)',
+              arrowSubLabel: `β = ${result.theoretical.modulationIndexBeta.toFixed(2)}`,
+              detailTitle: `2. ${activeGenMeta.name}`,
+              detailText: activeGenMeta.theorySummary,
+            },
+            {
+              id: 'bpf',
+              title: 'RF BPF + Limiter',
+              metric: `B_T ≈ ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz`,
+              subtext: 'Constant Env Ac',
+              formula: 'B_T = 2(Δf + fm)',
+              glyph: 'bpf',
+              tone: 'violet',
+              arrowLabel: 'IF',
+              arrowSubLabel: 'Bessel Jn(β)',
+              detailTitle: '3. Carson Bandpass Filter & Amplitude Limiter',
+              detailText: `Passes 98%+ of Bessel sidebands within Carson’s bandwidth 2(Δf + W) = ${result.theoretical.carsonBandwidthHz.toFixed(0)} Hz while holding amplitude constant.`,
+            },
+            {
+              id: 'fm_demod',
+              title: activeDemodMeta.shortName,
+              metric:
+                demodulatorType === 'fm_pll'
+                  ? `PLL BW ${pllLoopBwHz} Hz`
+                  : freqOffsetHz !== 0
+                  ? `Δf_off = ${freqOffsetHz} Hz`
+                  : 'Phase Diff',
+              subtext: `r = ${result.measured.reconstructionCorrelation.toFixed(3)}`,
+              formula: demodulatorType === 'fm_pll' ? 'PLL VCO Track' : '(1/2πkf)·dθ/dt',
+              glyph: demodulatorType === 'fm_pll' ? 'pll' : 'diff',
+              tone: 'emerald',
+              detailTitle: `4. ${activeDemodMeta.name}`,
+              detailText: activeDemodMeta.theorySummary,
+            },
+          ]}
+        />
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
@@ -954,7 +1021,7 @@ export const FmLabPage: React.FC<{
                       ? `Analytical infinite-signal line amplitudes A_c|J_n(β)| vs finite-observation FFT bins (Δf = 1/T_obs = ${(1 / duration).toFixed(1)} Hz).`
                       : `Reference Bessel lines shown for a pure tone at f_m = ${messageFrequency} Hz; complex/harmonic waveforms spread energy across sums and differences of harmonics.`}
                   </p>
-                  <div className="max-h-[260px] overflow-y-auto">
+                  <div className="max-h-[260px] overflow-auto">
                     <table className="w-full text-xs font-mono tabular-nums">
                       <thead>
                         <tr className="border-b border-slate-200 text-slate-500 text-left">
@@ -998,7 +1065,7 @@ export const FmLabPage: React.FC<{
                     ? `Comparing Direct VCO vs Indirect Armstrong (×${armstrongMultiplierN}) on identical Δf = ${frequencyDeviationHz} Hz.`
                     : `Comparing all ${availableDemodulators.length} FM detectors on the identical received signal from ${activeGenMeta.shortName}.`}
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
                   <button
                     type="button"
                     onClick={() => setCompareFocus('generation')}

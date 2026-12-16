@@ -19,7 +19,7 @@ export const MeasurementsPanel: React.FC<MeasurementsPanelProps> = ({
   showTheoreticalColumn = false,
 }) => {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
+    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
       <h3 className="text-sm font-semibold text-slate-900 mb-3">{title}</h3>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

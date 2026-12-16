@@ -122,7 +122,7 @@ export const PhasorDiagram: React.FC<PhasorDiagramProps> = ({
   const normalizedDeg = (((initialRad * 180) / Math.PI) % 360 + 360) % 360;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
+    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <h3 className="text-sm font-semibold text-slate-900">Phasor Explorer</h3>
         <div className="flex items-center gap-2">
@@ -199,25 +199,25 @@ export const PhasorDiagram: React.FC<PhasorDiagramProps> = ({
 
         <div className="space-y-2 text-xs">
           <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-1.5 font-mono tabular-nums">
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Magnitude |X|</span>
-              <span className="font-semibold text-slate-900">{amplitude.toFixed(3)} V</span>
+              <span className="font-semibold text-slate-900 text-right">{amplitude.toFixed(3)} V</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-500">Angle θ</span>
-              <span ref={angleTextRef} className="font-semibold text-slate-900">
+              <span ref={angleTextRef} className="font-semibold text-slate-900 text-right">
                 {normalizedDeg.toFixed(1)}° ({initialRad.toFixed(3)} rad)
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-sky-700">Re&#123;X&#125; = A cos(θ)</span>
-              <span ref={realTextRef} className="font-semibold text-sky-700">
+              <span ref={realTextRef} className="font-semibold text-sky-700 text-right">
                 {realComp.toFixed(3)} V
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-emerald-700">Im&#123;X&#125; = A sin(θ)</span>
-              <span ref={imagTextRef} className="font-semibold text-emerald-700">
+              <span ref={imagTextRef} className="font-semibold text-emerald-700 text-right">
                 {imagComp.toFixed(3)} V
               </span>
             </div>

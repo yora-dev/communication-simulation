@@ -7,6 +7,7 @@ import {
   runGenerationComparison,
 } from '../channel/endToEnd';
 import { AudioPlayerBar } from '../components/AudioPlayerBar';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import {
@@ -601,9 +602,9 @@ export const AmLabPage: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Module 2: AM Modulation &amp; Demodulation</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">Module 2: AM Modulation &amp; Demodulation</h1>
           <p className="text-xs text-slate-500">
             Select &amp; compare AM generation circuits (Square-Law, Switching, Ring, Hartley,
             Weaver) and compatible detectors
@@ -611,11 +612,11 @@ export const AmLabPage: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
               onClick={() => setLabView('single')}
-              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 labView === 'single' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -656,6 +657,101 @@ export const AmLabPage: React.FC<{
       </div>
 
       <ValidationBanner messages={validationIssues} />
+
+      {labView === 'single' && result && (
+        <BlockDiagramCard
+          title={`${MODULATION_CATALOG[sysMod].shortName} Transmitter & Receiver Block Diagram`}
+          subtitle="Click any stage or use Prev/Next to inspect equations, carrier synthesis, and detector behavior"
+          rightBadge={`fc = ${carrierFrequency} Hz · BW = ${result.theoretical.bandwidthHz.toFixed(0)} Hz`}
+          defaultSelectedId="mod"
+          nodes={[
+            {
+              id: 'src',
+              title: 'Message m(t)',
+              metric: sourceKind === 'audio' ? 'Audio Clip' : `${messageFrequency} Hz`,
+              subtext: sourceKind === 'audio' ? 'Bandlimited' : waveform.replace('_', ' '),
+              formula: `W ≈ ${effectiveMsgBw.toFixed(0)} Hz`,
+              glyph: 'wave',
+              tone: 'slate',
+              arrowLabel: 'm(t)',
+              arrowSubLabel: `≤ ${effectiveMsgBw.toFixed(0)} Hz`,
+              detailTitle: '1. Baseband Message Source',
+              detailText: `Generates modulating signal m(t) (${sourceKind === 'audio' ? 'decoded audio snippet' : `${waveform.replace('_', ' ')} at ${messageFrequency} Hz`}) before frequency translation.`,
+            },
+            {
+              id: 'mod',
+              title: activeGenMeta.shortName,
+              metric: MODULATION_CATALOG[sysMod].shortName,
+              subtext: mode === 'conventional' ? `μ = ${modulationIndex.toFixed(2)}` : mode === 'vsb' ? `vestige ${(vsbVestigeRatio * 100).toFixed(0)}%` : 'Suppressed Carrier',
+              formula:
+                mode === 'conventional'
+                  ? 'Ac[1+μm_n(t)]cos(ωc t)'
+                  : mode === 'dsb_sc'
+                  ? 'm(t)·Ac·cos(ωc t)'
+                  : mode === 'ssb_usb'
+                  ? 'm·cos − m̂·sin (USB)'
+                  : mode === 'ssb_lsb'
+                  ? 'm·cos + m̂·sin (LSB)'
+                  : 'H_VSB(f)·S_DSB(f)',
+              glyph: generationMethod === 'frequency_filter' || generationMethod === 'vsb_complementary_filter' ? 'bpf' : 'oscillator',
+              tone: mode === 'conventional' && modulationIndex > 1 ? 'amber' : 'sky',
+              arrowLabel: 's(t)',
+              arrowSubLabel: `fc=${carrierFrequency} Hz`,
+              detailTitle: `2. ${activeGenMeta.name}`,
+              detailText: activeGenMeta.theorySummary,
+            },
+            {
+              id: 'demod',
+              title: activeDemodMeta.shortName,
+              metric:
+                demodulatorType === 'envelope_diode_rc'
+                  ? `RC = ${rcTimeConstantMs} ms`
+                  : demodulatorType === 'costas_coherent'
+                  ? `Costas Loop`
+                  : phaseErrorDeg !== 0 || freqOffsetHz !== 0
+                  ? `Δφ=${phaseErrorDeg}° Δf=${freqOffsetHz}Hz`
+                  : 'Locked',
+              subtext: compatibility.compatible ? 'Compatible' : 'Incompatible',
+              formula:
+                demodulatorType === 'envelope_diode_rc'
+                  ? 'Diode + RC (τ=RC)'
+                  : demodulatorType === 'envelope_analytic'
+                  ? '|s(t)+jH{s}| − Ac'
+                  : 's(t)·2cos(ωc t+Δφ)',
+              glyph: demodulatorType.startsWith('envelope') ? 'diode' : demodulatorType === 'costas_coherent' ? 'pll' : 'oscillator',
+              tone: compatibility.compatible ? 'violet' : 'rose',
+              arrowLabel: 'raw',
+              arrowSubLabel: '0 + 2·fc',
+              detailTitle: `3. ${activeDemodMeta.name}`,
+              detailText: activeDemodMeta.theorySummary,
+            },
+            {
+              id: 'lpf',
+              title: 'Baseband LPF',
+              metric: `r = ${result.measured.reconstructionCorrelation.toFixed(3)}`,
+              subtext: `RMSE ${result.measured.reconstructionRmse.toFixed(3)} V`,
+              formula: `H_LPF: f ≤ ${(effectiveMsgBw * 1.5).toFixed(0)} Hz`,
+              glyph: 'lpf',
+              tone: 'emerald',
+              detailTitle: '4. Zero-Phase Reconstruction LPF & Output m̂(t)',
+              detailText: `Removes high-frequency 2·fc harmonics and carrier ripple to recover baseband m̂(t) with correlation ${result.measured.reconstructionCorrelation.toFixed(4)}.`,
+            },
+          ]}
+          sideBranches={[
+            {
+              id: 'lo_car',
+              targetNodeId: 'mod',
+              title: 'RF Carrier Osc.',
+              metric: `${carrierAmplitude.toFixed(1)}·cos(2π·${carrierFrequency}t)`,
+              subtext: mode === 'conventional' ? '+ DC Carrier Ac' : 'Balanced Carrier',
+              glyph: 'oscillator',
+              tone: 'sky',
+              detailTitle: 'RF Local Carrier Oscillator',
+              detailText: `Supplies ${carrierFrequency} Hz reference carrier at amplitude ${carrierAmplitude.toFixed(2)} V for upconverting m(t) to passband.`,
+            },
+          ]}
+        />
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
@@ -717,7 +813,7 @@ export const AmLabPage: React.FC<{
               <span className="block text-xs font-medium text-slate-700">
                 Quick Modulation Index Presets
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 {[
                   { label: 'μ = 0.5', val: 0.5 },
                   { label: 'μ = 1.0 (100%)', val: 1.0 },
@@ -1147,7 +1243,7 @@ export const AmLabPage: React.FC<{
                     ? `Comparing all ${availableGenMethods.length} modulation generation circuits using identical input m(t) and ${activeDemodMeta.shortName}.`
                     : `Comparing all ${availableDemodulators.length} compatible demodulators on the exact same received buffer from ${activeGenMeta.shortName}.`}
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
                   <button
                     type="button"
                     onClick={() => setCompareFocus('generation')}

@@ -526,9 +526,9 @@ export const ComparePage: React.FC<{
   return (
     <div className="space-y-4">
       {/* Top Header & Lab Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">
             Modulation, Generation &amp; Demodulation Comparison Laboratory
           </h1>
           <p className="text-xs text-slate-500">
@@ -538,7 +538,7 @@ export const ComparePage: React.FC<{
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
               onClick={() => setLabMode('modulation')}
@@ -591,7 +591,7 @@ export const ComparePage: React.FC<{
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left Control Deck */}
-        <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
+        <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
           {/* 1. Shared Message Source */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">

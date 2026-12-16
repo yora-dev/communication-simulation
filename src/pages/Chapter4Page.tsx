@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
@@ -355,9 +356,9 @@ export const Chapter4Page: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">
             Chapter 4: Analog Receiver Performance & Link Budget
           </h1>
           <p className="text-xs text-slate-500">
@@ -367,7 +368,7 @@ export const Chapter4Page: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {(
               [
                 { id: 'noise_snr', label: 'Noise & Pre/Post SNR' },
@@ -381,7 +382,7 @@ export const Chapter4Page: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab.id
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -405,7 +406,67 @@ export const Chapter4Page: React.FC = () => {
 
       {/* TAB 1: NOISE EFFECTS & PRE/POST-DETECTION SNR */}
       {activeTab === 'noise_snr' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Analog Receiver Noise Chain: Channel → Pre-Detection IF → Post-Detection Baseband"
+            subtitle="Tracks SNR across the IF bandpass filter (B_IF) and demodulator processing gain into baseband bandwidth W"
+            rightBadge={`SNR_IF = ${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(1)} dB → SNR_out = ${noiseAnalysis.postDetectionMeasuredSnrDb.toFixed(1)} dB`}
+            defaultSelectedId="c4_if"
+            nodes={[
+              {
+                id: 'c4_tx',
+                title: `${modType.toUpperCase()} Tx`,
+                metric: `fc = ${carrierFrequency} Hz`,
+                subtext: `${waveform.replace('_', ' ')} ${messageFrequency}Hz`,
+                formula: `W = ${messageFrequency} Hz`,
+                glyph: modType === 'fm' || modType === 'pm' ? 'vco' : 'oscillator',
+                tone: 'slate',
+                arrowLabel: 's(t)',
+                arrowSubLabel: `fc=${carrierFrequency}Hz`,
+                detailTitle: '1. Modulated RF Signal',
+                detailText: `Generates ${modType.toUpperCase()} waveform centered at ${carrierFrequency} Hz.`,
+              },
+              {
+                id: 'c4_ch',
+                title: 'Loss + AWGN',
+                metric: `SNR_ch ${channelSnrDb} dB`,
+                subtext: `-${attenuationDb} dB · N0`,
+                formula: 'N_nyq = N0·(fs/2)',
+                glyph: 'noise',
+                tone: 'amber',
+                arrowLabel: 'r(t)',
+                arrowSubLabel: `SNR ${channelSnrDb} dB`,
+                detailTitle: '2. Attenuating AWGN Channel',
+                detailText: `Flat noise spectral density N0 across Nyquist band [0, fs/2] gives channel SNR ${channelSnrDb} dB.`,
+              },
+              {
+                id: 'c4_if',
+                title: 'IF Bandpass BPF',
+                metric: `B_IF = ${noiseAnalysis.ifBandwidthHz.toFixed(0)} Hz`,
+                subtext: `SNR_IF = ${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(1)} dB`,
+                formula: 'SNR_IF = S_i / (N0·B_IF)',
+                glyph: 'bpf',
+                tone: noiseAnalysis.thresholdWarning ? 'amber' : 'violet',
+                arrowLabel: 'IF',
+                arrowSubLabel: `${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(1)} dB`,
+                detailTitle: '3. Pre-Detection IF Bandpass Filter',
+                detailText: `Rejects out-of-band AWGN outside B_IF = ${noiseAnalysis.ifBandwidthHz.toFixed(0)} Hz, yielding pre-detection IF SNR = ${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(2)} dB (Theory: ${noiseAnalysis.preDetectionTheoreticalSnrDb.toFixed(2)} dB).`,
+              },
+              {
+                id: 'c4_rx',
+                title: 'Demod + LPF (W)',
+                metric: `SNR_o = ${noiseAnalysis.postDetectionMeasuredSnrDb.toFixed(1)} dB`,
+                subtext: `Gain ${noiseAnalysis.processingGainMeasuredDb >= 0 ? '+' : ''}${noiseAnalysis.processingGainMeasuredDb.toFixed(1)} dB`,
+                formula: 'γ = S_i / (N0·W)',
+                glyph: 'lpf',
+                tone: 'emerald',
+                detailTitle: '4. Demodulator & Baseband LPF',
+                detailText: noiseAnalysis.theoreticalEquationNote,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SelectControl
               label="Modulation Scheme"
@@ -738,12 +799,116 @@ export const Chapter4Page: React.FC = () => {
               ]}
             />
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 1B: FM PRE-EMPHASIS & DE-EMPHASIS */}
       {activeTab === 'pre_emphasis' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Dual-Branch FM Pre-Emphasis & De-Emphasis Comparison Architecture"
+            subtitle="Compares Standard FM (neither pre- nor de-emphasized) against Full Pre/De-Emphasis (H_pre · H_de = 1, f² noise rolled off)"
+            rightBadge={`Gain: ${preDeResult.measuredImprovementDb >= 0 ? '+' : ''}${preDeResult.measuredImprovementDb.toFixed(2)} dB (Theory +${preDeResult.theoreticalImprovementDb.toFixed(2)} dB)`}
+            defaultSelectedId="b_pre"
+            primaryBranchLabel="BRANCH A — WITHOUT DE-EMPHASIS (STANDARD FM BASELINE)"
+            nodes={[
+              {
+                id: 'a_src',
+                title: 'Message m(t)',
+                metric: `${peMessageFreqHz} Hz`,
+                subtext: 'Flat 1.0 V',
+                formula: 'H(f) = 1 (Bypassed)',
+                glyph: 'wave',
+                tone: 'slate',
+                arrowLabel: 'm(t)',
+                arrowSubLabel: `${peMessageFreqHz}Hz`,
+                detailTitle: 'Branch A: Original Message',
+                detailText: `Modulates FM carrier directly with no pre-emphasis boost.`,
+              },
+              {
+                id: 'a_fm',
+                title: 'Standard FM Tx',
+                metric: `Δf = ${peFmDevHz} Hz`,
+                subtext: `fc = ${(preDeResult.effectiveCarrierHz / 1000).toFixed(0)} kHz`,
+                formula: `AWGN SNR = ${peSnrDb} dB`,
+                glyph: 'vco',
+                tone: 'amber',
+                arrowLabel: 'AWGN',
+                arrowSubLabel: 'r_A(t)',
+                detailTitle: 'Branch A: Standard FM Modulator + AWGN',
+                detailText: `Transmits standard FM through AWGN at Channel SNR = ${peSnrDb} dB.`,
+              },
+              {
+                id: 'a_rx',
+                title: 'FM Discrim + LPF',
+                metric: `SNR_o = ${preDeResult.outputSnrWithoutDb.toFixed(2)} dB`,
+                subtext: 'Rising f² Noise',
+                formula: 'S_no(f) ∝ f²·N0/Ac²',
+                glyph: 'diff',
+                tone: 'amber',
+                detailTitle: 'Branch A: Standard FM Demodulator Output',
+                detailText: `Output contains rising parabolic f² discriminator noise across [0, W], yielding ${preDeResult.outputSnrWithoutDb.toFixed(2)} dB.`,
+              },
+            ]}
+            secondaryBranch={{
+              label: 'BRANCH B — WITH PRE-EMPHASIS & DE-EMPHASIS (FULL NOISE-SHAPING LINK)',
+              nodes: [
+                {
+                  id: 'b_pre',
+                  title: 'Pre-Emphasis',
+                  metric: `H_pre = 1 + jf/${peCornerFreqHz}`,
+                  subtext: `Boost ${preDeResult.preEmphasisPeakGain.toFixed(2)}×`,
+                  formula: `f1 = ${peCornerFreqHz} Hz (+20dB/dec)`,
+                  glyph: 'hpf',
+                  tone: 'sky',
+                  arrowLabel: 'boosted',
+                  arrowSubLabel: `${preDeResult.preEmphasisPeakGain.toFixed(2)}×`,
+                  detailTitle: 'Branch B: Pre-Emphasis Filter H_pre(f)',
+                  detailText: `Boosts high-frequency message components above f1 = ${peCornerFreqHz} Hz by |H_pre(${peMessageFreqHz})| = ${preDeResult.preEmphasisPeakGain.toFixed(2)}× before FM modulation.`,
+                },
+                {
+                  id: 'b_fm',
+                  title: 'FM Tx + AWGN',
+                  metric: `Δf_eff = ${(peFmDevHz * preDeResult.preEmphasisPeakGain).toFixed(0)} Hz`,
+                  subtext: `SNR_IF ≈ ${preDeResult.ifSnrPreDb.toFixed(1)} dB`,
+                  formula: 'Ac·cos(ωc t + 2πkf∫m_pre)',
+                  glyph: 'vco',
+                  tone: preDeResult.thresholdWarning ? 'amber' : 'sky',
+                  arrowLabel: 'r(t)',
+                  arrowSubLabel: `SNR ${peSnrDb}dB`,
+                  detailTitle: 'Branch B: Pre-Emphasized FM + AWGN',
+                  detailText: `Fixed FM sensitivity kf yields effective peak deviation ${(peFmDevHz * preDeResult.preEmphasisPeakGain).toFixed(0)} Hz across the same AWGN channel.`,
+                },
+                {
+                  id: 'b_rx',
+                  title: 'FM Discrim + LPF',
+                  metric: 'Parabolic f² Noise',
+                  subtext: 'Signal Boosted',
+                  formula: 'Out = H_pre·m + n_f²',
+                  glyph: 'diff',
+                  tone: 'violet',
+                  arrowLabel: 'boosted+f²',
+                  arrowSubLabel: 'before H_de',
+                  detailTitle: 'Branch B: FM Discriminator Output',
+                  detailText: `Demodulates pre-emphasized message alongside parabolic f² noise prior to de-emphasis.`,
+                },
+                {
+                  id: 'b_de',
+                  title: 'De-Emphasis H_de',
+                  metric: `SNR_o = ${preDeResult.outputSnrWithDb.toFixed(2)} dB`,
+                  subtext: `1 / (1 + jf/${peCornerFreqHz})`,
+                  formula: 'H_pre·H_de = 1, f²→flat',
+                  glyph: 'lpf',
+                  tone: 'emerald',
+                  detailTitle: 'Branch B: De-Emphasis Filter H_de(f)',
+                  detailText: `Cancels H_pre so the message returns flat (H_pre·H_de = 1) while attenuating high-frequency f² noise by +${preDeResult.measuredImprovementDb.toFixed(2)} dB.`,
+                },
+              ],
+            }}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <h2 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
               FM Pre-Emphasis &amp; De-Emphasis Filter
@@ -898,12 +1063,74 @@ export const Chapter4Page: React.FC = () => {
               />
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 2: RECEIVER NOISE FIGURE */}
       {activeTab === 'noise_figure' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Cascaded Receiver Front-End (Friis Noise Figure Chain)"
+            subtitle="Stage 1 (LNA) sets the sensitivity floor because downstream noise factors (F_k − 1) are divided by preceding linear gains"
+            rightBadge={`NF_total = ${friisCascade.totalNoiseFigureDb.toFixed(2)} dB · G_total = ${(lnaGainDb + mixGainDb + ifGainDb).toFixed(1)} dB`}
+            defaultSelectedId="fr_lna"
+            nodes={[
+              {
+                id: 'fr_ant',
+                title: 'Antenna Input',
+                metric: 'T_0 = 290 K',
+                subtext: 'SNR_in',
+                formula: 'N_in = k·T0·B (-174dBm/Hz)',
+                glyph: 'antenna',
+                tone: 'slate',
+                arrowLabel: 'RF',
+                arrowSubLabel: `${nfResult.snrInDb.toFixed(1)} dB`,
+                detailTitle: 'Antenna Thermal Reference',
+                detailText: 'Delivers incoming signal plus reference thermal noise k·T0·B (-174 dBm/Hz at 290 K).',
+              },
+              {
+                id: 'fr_lna',
+                title: 'Stage 1: LNA',
+                metric: `G=${lnaGainDb}dB NF=${lnaNfDb}dB`,
+                subtext: `${friisCascade.stageContributions[0]?.percentShare.toFixed(1) ?? '0'}% of F_tot`,
+                formula: 'Term 1: F1',
+                glyph: 'amp',
+                tone: 'emerald',
+                arrowLabel: 'G1',
+                arrowSubLabel: `${Math.pow(10, lnaGainDb / 10).toFixed(1)}× pwr`,
+                detailTitle: 'Stage 1: Low-Noise Amplifier (LNA)',
+                detailText: `Dominates system noise figure (${friisCascade.stageContributions[0]?.percentShare.toFixed(1)}% share) because its gain G1 attenuates all subsequent stage noise.`,
+              },
+              {
+                id: 'fr_mix',
+                title: 'Stage 2: Mixer',
+                metric: `G=${mixGainDb}dB NF=${mixNfDb}dB`,
+                subtext: `${friisCascade.stageContributions[1]?.percentShare.toFixed(1) ?? '0'}% of F_tot`,
+                formula: 'Term 2: (F2 − 1)/G1',
+                glyph: 'oscillator',
+                tone: mixGainDb < 0 ? 'amber' : 'sky',
+                arrowLabel: 'G1·G2',
+                arrowSubLabel: `÷ G1`,
+                detailTitle: 'Stage 2: Mixer / Passive Loss',
+                detailText: `Contributes (F2 − 1)/G1 = ${friisCascade.stageContributions[1]?.contributionF.toFixed(4) ?? '0'} to total noise factor F_total.`,
+              },
+              {
+                id: 'fr_if',
+                title: 'Stage 3: IF Amp',
+                metric: `G=${ifGainDb}dB NF=${ifNfDb}dB`,
+                subtext: `${friisCascade.stageContributions[2]?.percentShare.toFixed(1) ?? '0'}% of F_tot`,
+                formula: 'Term 3: (F3 − 1)/(G1·G2)',
+                glyph: 'amp',
+                tone: 'violet',
+                arrowLabel: 'SNR_out',
+                detailTitle: 'Stage 3: IF Amplifier',
+                detailText: `Divided by G1·G2, contributing ${friisCascade.stageContributions[2]?.contributionF.toFixed(4) ?? '0'} (${friisCascade.stageContributions[2]?.percentShare.toFixed(1)}% share) to F_total = ${friisCascade.totalNoiseFactorF.toFixed(3)}.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SelectControl
               label="Calculation Input Mode"
@@ -995,7 +1222,7 @@ export const Chapter4Page: React.FC = () => {
           <div className="xl:col-span-8 space-y-4">
             <ValidationBanner messages={nfResult.messages} />
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-white border border-slate-200 rounded-lg p-3.5">
                 <div className="text-xs text-slate-500">Input SNR</div>
                 <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
@@ -1201,7 +1428,8 @@ export const Chapter4Page: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 3: RECEIVER SENSITIVITY */}
@@ -1364,7 +1592,72 @@ export const Chapter4Page: React.FC = () => {
 
       {/* TAB 4: LINK BUDGET */}
       {activeTab === 'link_budget' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="RF Free-Space Link Budget Block Diagram"
+            subtitle="Tracks power gains and propagation losses in dBm/dB from transmitter output to receiver sensitivity threshold"
+            rightBadge={`Status: ${linkBudgetResult.status} · Margin = ${linkBudgetResult.linkMarginDb >= 0 ? '+' : ''}${linkBudgetResult.linkMarginDb.toFixed(2)} dB`}
+            defaultSelectedId="lb_fspl"
+            nodes={[
+              {
+                id: 'lb_tx',
+                title: 'Tx Output + Ant',
+                metric: `EIRP ${(txPowerDbm + txGainDbi).toFixed(1)} dBm`,
+                subtext: `${txPowerDbm}dBm + ${txGainDbi}dBi`,
+                formula: 'EIRP = P_tx + G_tx',
+                glyph: 'antenna',
+                tone: 'sky',
+                arrowLabel: 'EIRP',
+                arrowSubLabel: `${(txPowerDbm + txGainDbi).toFixed(1)} dBm`,
+                detailTitle: '1. Transmitter & Antenna Gain',
+                detailText: `Radiates Effective Isotropic Radiated Power EIRP = P_tx (${txPowerDbm} dBm) + G_tx (${txGainDbi} dBi) = ${(txPowerDbm + txGainDbi).toFixed(1)} dBm.`,
+              },
+              {
+                id: 'lb_fspl',
+                title: 'Free-Space Loss',
+                metric: `-${linkBudgetResult.fsplDb.toFixed(1)} dB`,
+                subtext: `${distanceKm} km @ ${carrierFreqMhz} MHz`,
+                formula: '20log10(4π·d·f / c)',
+                glyph: 'noise',
+                tone: 'amber',
+                arrowLabel: '-FSPL',
+                arrowSubLabel: `${(txPowerDbm + txGainDbi - linkBudgetResult.fsplDb).toFixed(1)} dBm`,
+                detailTitle: '2. Free-Space Path Loss (FSPL)',
+                detailText: `20·log10(4π·d·f / c) = ${linkBudgetResult.fsplDb.toFixed(2)} dB spherical spreading loss over ${distanceKm} km at ${carrierFreqMhz} MHz.`,
+              },
+              {
+                id: 'lb_sys',
+                title: 'Losses + Rx Ant',
+                metric: `Net ${(rxGainDbi - sysLossDb).toFixed(1)} dB`,
+                subtext: `+${rxGainDbi}dBi − ${sysLossDb}dB`,
+                formula: `P_rx = ${linkBudgetResult.receivedPowerDbm.toFixed(1)} dBm`,
+                glyph: 'amp',
+                tone: 'violet',
+                arrowLabel: 'P_rx',
+                arrowSubLabel: `${linkBudgetResult.receivedPowerDbm.toFixed(1)} dBm`,
+                detailTitle: '3. Cable Losses & Receiver Antenna',
+                detailText: `Applies system cable/connector loss (-${sysLossDb} dB) and receiver antenna gain (+${rxGainDbi} dBi), giving P_rx = ${linkBudgetResult.receivedPowerDbm.toFixed(2)} dBm.`,
+              },
+              {
+                id: 'lb_rx',
+                title: 'Rx Sensitivity',
+                metric: `S_min ${activeSensitivityDbm.toFixed(1)} dBm`,
+                subtext: `Margin ${linkBudgetResult.linkMarginDb >= 0 ? '+' : ''}${linkBudgetResult.linkMarginDb.toFixed(1)} dB`,
+                formula: 'Margin = P_rx−(S_min+M_fade)',
+                glyph: 'threshold',
+                tone:
+                  linkBudgetResult.status === 'PASS'
+                    ? 'emerald'
+                    : linkBudgetResult.status === 'MARGINAL'
+                    ? 'amber'
+                    : 'rose',
+                detailTitle: '4. Receiver Threshold & Link Margin',
+                detailText: `Compares P_rx (${linkBudgetResult.receivedPowerDbm.toFixed(2)} dBm) against S_min + fade margin (${(activeSensitivityDbm + fadeMarginDb).toFixed(2)} dBm).`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SliderControl
               label="Transmit Power (P_tx)"
@@ -1466,7 +1759,7 @@ export const Chapter4Page: React.FC = () => {
           <div className="xl:col-span-8 space-y-4">
             <ValidationBanner messages={linkBudgetResult.messages} />
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-white border border-slate-200 rounded-lg p-3.5">
                 <div className="text-xs text-slate-500">FSPL Path Loss</div>
                 <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
@@ -1624,7 +1917,8 @@ export const Chapter4Page: React.FC = () => {
               ]}
             />
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

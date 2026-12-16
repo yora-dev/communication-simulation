@@ -630,14 +630,14 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
+    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 truncate">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-slate-900 leading-snug">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5 break-words">{subtitle}</p>}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 shrink-0">
           {isWavePlot && (
             <button
               type="button"
@@ -720,7 +720,7 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
         <canvas
           ref={canvasRef}
           style={{ width: '100%', height: `${height}px` }}
-          className="cursor-crosshair block select-none"
+          className="cursor-crosshair block select-none touch-pan-y"
           onWheel={handleWheel}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
@@ -733,14 +733,14 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
         />
 
         {hoverInfo && (
-          <div className="pointer-events-none absolute top-2 right-5 bg-white/95 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 shadow-sm">
+          <div className="pointer-events-none absolute top-2 right-2 sm:right-5 max-w-[calc(100%-16px)] bg-white/95 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 shadow-sm">
             <div>
               x = {formatTick(hoverInfo.x, activeXRange[1] - activeXRange[0])}
             </div>
             {hoverInfo.nearest.map((n) => (
               <div key={n.label} className="flex items-center gap-1.5">
                 <span
-                  className="inline-block w-2 h-2 rounded-xs"
+                  className="inline-block w-2 h-2 rounded-xs shrink-0"
                   style={{ backgroundColor: n.color }}
                 />
                 <span className="truncate max-w-[140px]">{n.label}:</span>
@@ -751,7 +751,7 @@ export const SignalPlot: React.FC<SignalPlotProps> = ({
         )}
       </div>
 
-      <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
         <span>Drag to pan · Ctrl+Wheel or buttons to zoom · Double-click to reset</span>
         {traces[0]?.x.length ? (
           <span className="font-mono tabular-nums">{traces[0].x.length} pts</span>

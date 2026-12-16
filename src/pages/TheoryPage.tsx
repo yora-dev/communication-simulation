@@ -89,20 +89,20 @@ export const TheoryPage: React.FC<TheoryPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Theory &amp; Guided Laboratory Manual</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">Theory &amp; Guided Laboratory Manual</h1>
           <p className="text-xs text-slate-500">
             ECEG-3174 Core Equations, Physical Intuition, Worked Examples &amp;{' '}
             {GUIDED_EXPERIMENTS.length} Interactive Experiments
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
           <button
             type="button"
             onClick={() => setTab('experiments')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
               tab === 'experiments' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
             }`}
           >
@@ -112,7 +112,7 @@ export const TheoryPage: React.FC<TheoryPageProps> = ({
           <button
             type="button"
             onClick={() => setTab('theory')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
               tab === 'theory' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
             }`}
           >

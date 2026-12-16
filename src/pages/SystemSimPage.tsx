@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, BookOpen, Download, Play, RotateCcw, Upload } from 'lucide-react';
 import { runEndToEndSimulation } from '../channel/endToEnd';
 import { AudioPlayerBar } from '../components/AudioPlayerBar';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { SignalPlot } from '../components/SignalPlot';
@@ -480,11 +481,11 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
               onClick={() => handleInteractionModeChange('guided')}
-              className={`px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 interactionMode === 'guided' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -493,7 +494,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
             <button
               type="button"
               onClick={() => handleInteractionModeChange('manual')}
-              className={`px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 interactionMode === 'manual' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -501,11 +502,11 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
             </button>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             <button
               type="button"
               onClick={() => setStageView('time')}
-              className={`px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 stageView === 'time' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -514,7 +515,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
             <button
               type="button"
               onClick={() => setStageView('spectrum')}
-              className={`px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+              className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                 stageView === 'spectrum' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
               }`}
             >
@@ -539,6 +540,103 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
           messages={[{ severity: 'error', code: 'SYS_AUDIO_ERR', message: audioError }]}
         />
       )}
+
+      <BlockDiagramCard
+        title="End-to-End Analog Communication System Block Diagram"
+        subtitle="Complete Tx → Attenuating AWGN Channel → Rx pipeline reflecting your selected modulation and demodulation methods"
+        rightBadge={
+          compatibility.compatible
+            ? sim
+              ? `B_T = ${sim.bandwidthEstimateHz.toFixed(0)} Hz · r = ${sim.reconstructionCorrelation.toFixed(3)}`
+              : 'Audio Pipeline Ready'
+            : 'Incompatible Tx / Rx Pair'
+        }
+        defaultSelectedId="mod"
+        nodes={[
+          {
+            id: 'src',
+            title: sourceMode === 'audio' ? 'Audio Source' : 'Signal Source',
+            metric: sourceMode === 'audio' ? (audioClip ? `${audioClip.durationSec.toFixed(1)} s Clip` : 'Upload WAV/MP3') : `${messageFrequency} Hz`,
+            subtext: sourceMode === 'audio' ? 'Baseband' : waveform.replace('_', ' '),
+            formula: sourceMode === 'audio' ? 'Baseband Audio' : `Am = ${messageAmplitude.toFixed(1)} V`,
+            glyph: 'wave',
+            tone: 'slate',
+            arrowLabel: 'm(t)',
+            arrowSubLabel: sourceMode === 'audio' ? 'audio' : `${messageFrequency}Hz`,
+            detailTitle: '1. Information Source m(t)',
+            detailText:
+              sourceMode === 'audio'
+                ? 'Uses real decoded audio samples from your uploaded clip.'
+                : `Generates ${waveform.replace('_', ' ')} baseband message at ${messageFrequency} Hz (${messageAmplitude.toFixed(1)} V).`,
+          },
+          {
+            id: 'mod',
+            title: modMeta.shortName,
+            metric: genMeta.shortName,
+            subtext: `fc = ${carrierFrequency} Hz`,
+            formula: sim ? `B_T ≈ ${sim.bandwidthEstimateHz.toFixed(0)} Hz` : 'RF Upconversion',
+            glyph: modulationType === 'fm' || modulationType === 'pm' ? 'vco' : 'oscillator',
+            tone: 'sky',
+            arrowLabel: 's(t)',
+            arrowSubLabel: `fc=${carrierFrequency}Hz`,
+            detailTitle: `2. Transmitter: ${modMeta.name} (${genMeta.name})`,
+            detailText: genMeta.theorySummary,
+          },
+          {
+            id: 'atten',
+            title: 'Channel Loss',
+            metric: `-${attenuationDb} dB`,
+            subtext: `G = ${Math.pow(10, -attenuationDb / 20).toFixed(3)}`,
+            formula: 'G = 10^(-L_dB/20)',
+            glyph: 'amp',
+            tone: 'slate',
+            arrowLabel: 'G·s(t)',
+            arrowSubLabel: `-${attenuationDb} dB`,
+            detailTitle: '3. Propagation Attenuation',
+            detailText: `Attenuates transmitted waveform by ${attenuationDb} dB before noise injection.`,
+          },
+          {
+            id: 'awgn',
+            title: 'AWGN',
+            kind: 'summer',
+            metric: noiseEnabled ? `SNR ${snrDb} dB` : 'Noise OFF',
+            formula: 'r(t) = G·s(t) + n(t)',
+            tone: noiseEnabled ? 'amber' : 'slate',
+            arrowLabel: 'r(t)',
+            arrowSubLabel: noiseEnabled ? `${snrDb} dB` : 'clean',
+            detailTitle: '4. Channel AWGN Addition',
+            detailText: noiseEnabled
+              ? `Adds deterministic seeded AWGN (seed #${seed}) calibrated to ${snrDb} dB channel SNR.`
+              : 'AWGN disabled (noise-free propagation).',
+          },
+          {
+            id: 'rx',
+            title: demodMeta.shortName,
+            metric: agcEnabled ? 'AGC + LPF' : 'Direct + LPF',
+            subtext: compatibility.compatible ? (sim ? `RMSE ${sim.reconstructionRmse.toFixed(3)}` : 'Audio Rx') : 'Blocked',
+            formula: `LPF ×${lpfCutoffFactor.toFixed(2)}`,
+            glyph: demodulatorType.startsWith('envelope') ? 'diode' : demodulatorType === 'fm_pll' || demodulatorType === 'costas_coherent' ? 'pll' : 'lpf',
+            tone: compatibility.compatible ? 'emerald' : 'rose',
+            detailTitle: `5. Receiver: ${demodMeta.name}`,
+            detailText: compatibility.compatible
+              ? `${demodMeta.theorySummary} Followed by baseband LPF (cutoff ×${lpfCutoffFactor.toFixed(2)}).`
+              : compatibility.reason,
+          },
+        ]}
+        sideBranches={[
+          {
+            id: 'awgn_src',
+            targetNodeId: 'awgn',
+            title: 'AWGN Noise Gen',
+            metric: noiseEnabled ? `Seed #${seed}` : 'Muted',
+            subtext: noiseEnabled ? `Target ${snrDb} dB` : 'σ = 0',
+            glyph: 'noise',
+            tone: noiseEnabled ? 'amber' : 'slate',
+            detailTitle: 'Seeded Gaussian Noise Source',
+            detailText: `Injects white Gaussian noise across Nyquist bandwidth [0, fs/2] with seed ${seed}.`,
+          },
+        ]}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left Control Deck */}
@@ -976,7 +1074,7 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
         {/* Right Workspace */}
         <div className="xl:col-span-8 space-y-4">
           {/* Active Chain Configuration Bar */}
-          <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+          <div className="bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             <div>
               <div className="text-[11px] text-slate-400 font-medium">1. Source</div>
               <div className="font-semibold text-slate-900 mt-0.5 truncate">
@@ -1252,15 +1350,15 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
               {audioResult && origAudioUrl && recAudioUrl && (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
+                    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-900">Original Audio Input m(t)</span>
                         <span className="font-mono text-slate-500">{audioClip?.originalSampleRate} Hz</span>
                       </div>
                       <audio ref={origAudioRef} controls src={origAudioUrl} className="w-full h-9" />
                     </div>
-                    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
+                    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-900">
                           Recovered Audio Output m̂(t)
                         </span>

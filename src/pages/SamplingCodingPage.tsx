@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { WAVEFORM_OPTIONS } from '../components/ModulatingSourceDeck';
@@ -158,9 +159,9 @@ export const SamplingCodingPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">
             Chapter 5A: Sampling, Quantization, PCM, DPCM/ADPCM & Delta Modulation
           </h1>
           <p className="text-xs text-slate-500">
@@ -170,7 +171,7 @@ export const SamplingCodingPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {(
               [
                 { id: 'sampling', label: 'Sampling & Reconstruction' },
@@ -183,7 +184,7 @@ export const SamplingCodingPage: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab.id
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -207,7 +208,68 @@ export const SamplingCodingPage: React.FC = () => {
 
       {/* TAB 1: SAMPLING & RECONSTRUCTION */}
       {activeTab === 'sampling' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Nyquist Sampling & Whittaker-Shannon Reconstruction Chain"
+            subtitle="Uniform impulse sampling at f_s creates spectral copies spaced by f_s; ideal LPF recovers x(t) only if f_s > 2·f_max"
+            rightBadge={`f_s = ${samplingRateHz} Hz vs 2·f_max = ${samplingResult.nyquistRateHz} Hz`}
+            defaultSelectedId="smp_samp"
+            nodes={[
+              {
+                id: 'smp_in',
+                title: 'Analog x(t)',
+                metric: `f_max = ${samplingResult.fMaxHz} Hz`,
+                subtext: waveform.replace('_', ' '),
+                formula: `Nyquist = ${samplingResult.nyquistRateHz} Hz`,
+                glyph: 'wave',
+                tone: 'slate',
+                arrowLabel: 'x(t)',
+                arrowSubLabel: `≤${samplingResult.fMaxHz}Hz`,
+                detailTitle: '1. Continuous-Time Reference Signal',
+                detailText: `Input waveform ${waveform.replace('_', ' ')} with highest modeled component f_max = ${samplingResult.fMaxHz} Hz.`,
+              },
+              {
+                id: 'smp_samp',
+                title: 'Uniform Sampler',
+                kind: 'mixer',
+                metric: `f_s = ${samplingRateHz} Hz`,
+                formula: 'x_s(t) = x(t)·Σδ(t−nTs)',
+                tone: samplingResult.isAliased ? 'amber' : 'sky',
+                arrowLabel: 'x[n]',
+                arrowSubLabel: samplingResult.isAliased ? 'ALIASED!' : 'Nyquist OK',
+                detailTitle: '2. Periodic Sampler (T_s = 1/f_s)',
+                detailText: samplingResult.isAliased
+                  ? `Undersampled! f_s (${samplingRateHz} Hz) < Nyquist rate (${samplingResult.nyquistRateHz} Hz), causing spectral aliasing at ${samplingResult.aliasedFrequencyHz?.toFixed(1)} Hz.`
+                  : `Samples x(t) every ${(1000 / samplingRateHz).toFixed(2)} ms cleanly above Nyquist rate (${samplingResult.nyquistRateHz} Hz).`,
+              },
+              {
+                id: 'smp_rec',
+                title: showZoh ? 'Sinc + ZOH DAC' : 'Sinc LPF (f_s/2)',
+                metric: `RMSE ${samplingResult.sincRmse.toFixed(4)} V`,
+                subtext: showLinear ? '+ Linear Interp' : 'Ideal LPF',
+                formula: 'x̂(t)=Σ x[n]·sinc(fs·t−n)',
+                glyph: 'lpf',
+                tone: samplingResult.isAliased ? 'amber' : 'emerald',
+                detailTitle: '3. Analog Reconstruction Filter',
+                detailText: `Applies ideal sinc interpolation (cutoff f_s/2 = ${(samplingRateHz / 2).toFixed(0)} Hz)${showZoh ? ' alongside practical Zero-Order Hold staircase DAC' : ''}.`,
+              },
+            ]}
+            sideBranches={[
+              {
+                id: 'smp_clk',
+                targetNodeId: 'smp_samp',
+                title: 'Sample Clock',
+                metric: `T_s = ${(1000 / samplingRateHz).toFixed(2)} ms`,
+                subtext: `f_Nyq = ${(samplingRateHz / 2).toFixed(0)} Hz`,
+                glyph: 'sampler',
+                tone: 'sky',
+                detailTitle: 'Impulse Sampling Clock Train',
+                detailText: `Triggers uniform sampling at ${samplingRateHz} samples/sec.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SelectControl
               label="Analog Message Waveform"
@@ -429,12 +491,73 @@ export const SamplingCodingPage: React.FC = () => {
               />
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 2: QUANTIZATION & PCM */}
       {activeTab === 'pcm' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Uniform Pulse Code Modulation (PCM) Encoder & Decoder Chain"
+            subtitle="Quantizes sampled amplitudes into L = 2ⁿ uniform intervals of width Δ and encodes n-bit binary words"
+            rightBadge={`${bitDepth}-bit (${pcmResult.levels} levels) · SQNR = ${pcmResult.measuredSqnrDb.toFixed(2)} dB`}
+            defaultSelectedId="pcm_q"
+            nodes={[
+              {
+                id: 'pcm_in',
+                title: 'Sampled x[n]',
+                metric: `f_s = ${samplingRateHz} Hz`,
+                subtext: `Peak ${amplitude.toFixed(1)} V`,
+                formula: `V_ref = ±${vRef.toFixed(2)} V`,
+                glyph: 'sampler',
+                tone: 'slate',
+                arrowLabel: 'x[n]',
+                arrowSubLabel: `${samplingRateHz} S/s`,
+                detailTitle: '1. Discrete Sample Input',
+                detailText: `Supplies ${pcmResult.codewords.length} uniform samples at ${samplingRateHz} Hz to the quantizer.`,
+              },
+              {
+                id: 'pcm_q',
+                title: quantizerType === 'mid_rise' ? 'Mid-Rise Quantizer' : 'Mid-Tread Quantizer',
+                metric: `Δ = ${pcmResult.stepSizeDelta.toFixed(4)} V`,
+                subtext: `L = ${pcmResult.levels} levels`,
+                formula: 'Δ = 2·V_ref / 2ⁿ',
+                glyph: 'quantizer',
+                tone: pcmResult.clippedCount > 0 ? 'amber' : 'sky',
+                arrowLabel: 'x_q[n]',
+                arrowSubLabel: `${pcmResult.levels} lvls`,
+                detailTitle: '2. Uniform Amplitude Quantizer',
+                detailText: `Rounds each sample within [-${vRef.toFixed(2)}, +${vRef.toFixed(2)}] V to the nearest of ${pcmResult.levels} steps (Δ = ${pcmResult.stepSizeDelta.toFixed(4)} V).`,
+              },
+              {
+                id: 'pcm_enc',
+                title: 'n-Bit Encoder',
+                metric: `R_b = ${pcmResult.bitRateBps} bps`,
+                subtext: `${bitDepth} bits/sample`,
+                formula: 'R_b = n · f_s',
+                glyph: 'encoder',
+                tone: 'violet',
+                arrowLabel: 'bits',
+                arrowSubLabel: `${pcmResult.bitRateBps} bps`,
+                detailTitle: '3. Binary PCM Codeword Encoder',
+                detailText: `Maps each quantized level index to a ${bitDepth}-bit binary codeword, producing serial bit rate R_b = ${bitDepth} × ${samplingRateHz} = ${pcmResult.bitRateBps} bps.`,
+              },
+              {
+                id: 'pcm_dec',
+                title: 'PCM DAC + Error',
+                metric: `SQNR ${pcmResult.measuredSqnrDb.toFixed(2)} dB`,
+                subtext: `Theory ${pcmResult.theoreticalLoadingAdjustedSqnrDb.toFixed(1)} dB`,
+                formula: 'SQNR ≈ 6.02n + 1.76 dB',
+                glyph: 'lpf',
+                tone: 'emerald',
+                detailTitle: '4. PCM Decoder & Quantization Error',
+                detailText: `Reconstructs discrete quantized amplitude levels x_q[n] with quantization error e_q[n] = x_q[n] − x[n].`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SliderControl
               label="PCM Bit Depth (n bits/sample)"
@@ -637,12 +760,90 @@ export const SamplingCodingPage: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 3: DPCM & ADPCM */}
       {activeTab === 'dpcm' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Closed-Loop DPCM & Jayant Adaptive ADPCM Architecture"
+            subtitle="Subtracts predicted value x̂[n] = α·x̃[n−1] before quantization so fewer bits encode smaller residuals d[n]"
+            rightBadge={(() => {
+              const pcm = dpcmResult.comparison.summaries.find((s) => s.scheme === 'PCM');
+              const dpcm = dpcmResult.comparison.summaries.find((s) => s.scheme === 'DPCM');
+              const adpcm = dpcmResult.comparison.summaries.find((s) => s.scheme === 'ADPCM');
+              return `PCM ${(pcm?.snrDb ?? 0).toFixed(1)} dB vs DPCM ${(dpcm?.snrDb ?? 0).toFixed(1)} dB vs ADPCM ${(adpcm?.snrDb ?? 0).toFixed(1)} dB`;
+            })()}
+            defaultSelectedId="dp_pred"
+            nodes={[
+              {
+                id: 'dp_in',
+                title: 'Sampled x[n]',
+                metric: `f_s = ${dpcmResult.source.samplingRate} Hz`,
+                subtext: `${dpcmBits} bits/sample`,
+                formula: `Correlated Input`,
+                glyph: 'sampler',
+                tone: 'slate',
+                arrowLabel: 'x[n]',
+                arrowSubLabel: `${dpcmBits} b/smp`,
+                detailTitle: '1. Correlated Discrete Input x[n]',
+                detailText: `Oversampled at ${dpcmResult.source.samplingRate} Hz so consecutive samples exhibit high correlation.`,
+              },
+              {
+                id: 'dp_sum',
+                title: 'Diff Summer',
+                kind: 'comparator',
+                metric: 'd[n] = x − x̂',
+                formula: 'd[n] = x[n] − α·x̃[n−1]',
+                tone: 'sky',
+                arrowLabel: 'd[n]',
+                arrowSubLabel: 'residual',
+                detailTitle: '2. Prediction Residual Subtractor',
+                detailText: `Computes prediction error d[n] = x[n] − x̂[n], reducing amplitude dynamic range compared to raw x[n].`,
+              },
+              {
+                id: 'dp_q',
+                title: 'Quantizer (Δ)',
+                metric: `L = ${Math.pow(2, dpcmBits)} (${dpcmBits}-bit)`,
+                subtext: 'DPCM / Jayant ADPCM',
+                formula: 'Δ[n+1] = M(|c|)·Δ[n]',
+                glyph: 'quantizer',
+                tone: 'violet',
+                arrowLabel: 'd_q[n]',
+                arrowSubLabel: 'coded err',
+                detailTitle: '3. Fixed (DPCM) or Adaptive (Jayant ADPCM) Quantizer',
+                detailText: `DPCM uses fixed step Δ; Jayant ADPCM scales Δ[n] backward using multipliers (<1 on inner levels, >1 on outer levels) after every sample.`,
+              },
+              {
+                id: 'dp_rec',
+                title: 'Rx Decoder',
+                metric: `ADPCM ${(dpcmResult.comparison.summaries.find((s) => s.scheme === 'ADPCM')?.snrDb ?? 0).toFixed(1)} dB`,
+                subtext: `DPCM ${(dpcmResult.comparison.summaries.find((s) => s.scheme === 'DPCM')?.snrDb ?? 0).toFixed(1)} dB`,
+                formula: 'x̃[n] = x̂[n] + d_q[n]',
+                glyph: 'integ',
+                tone: 'emerald',
+                detailTitle: '4. Receiver Accumulator & Reconstruction',
+                detailText: `Receiver runs identical predictor loop x̃[n] = x̂[n] + d_q[n] to reconstruct the waveform without drift.`,
+              },
+            ]}
+            feedbackLoops={[
+              {
+                id: 'dp_pred',
+                fromNodeId: 'dp_q',
+                toNodeId: 'dp_sum',
+                title: 'Local Decoder + Predictor',
+                metric: `x̂[n] = ${predictorCoeff.toFixed(2)}·x̃[n−1]`,
+                formula: 'x̃[n] = x̂[n] + d_q[n]',
+                tone: 'violet',
+                detailTitle: 'Closed-Loop Local Predictor Feedback',
+                detailText: `Adds quantized residual d_q[n] back to x̂[n] and multiplies delayed x̃[n−1] by α = ${predictorCoeff.toFixed(2)} so encoder and decoder stay synchronized.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SliderControl
               label="Differential Bit Depth (n)"
@@ -817,12 +1018,85 @@ export const SamplingCodingPage: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* TAB 4: DELTA MODULATION */}
       {activeTab === 'delta_mod' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="1-Bit Delta Modulation (DM) Closed-Loop Tracker"
+            subtitle="Quantizes error sign ±1 bit at oversampled f_s; requires Δ·f_s ≥ 2π·f_m·A_m to avoid slope overload"
+            rightBadge={`Regime: ${dmResult.regime.replace('_', ' ')} · Max Slope = ${dmResult.maxDmSlopeVPerS.toFixed(0)} vs ${dmResult.maxSignalSlopeVPerS.toFixed(0)} V/s`}
+            defaultSelectedId="dm_acc"
+            nodes={[
+              {
+                id: 'dm_in',
+                title: 'Analog x(t)',
+                metric: `${dmFreq} Hz (${dmAmp.toFixed(1)} V)`,
+                subtext: dmWaveform.replace('_', ' '),
+                formula: `|x'|_max = ${dmResult.maxSignalSlopeVPerS.toFixed(0)} V/s`,
+                glyph: 'wave',
+                tone: 'slate',
+                arrowLabel: 'x[n]',
+                arrowSubLabel: `${dmFs} Hz`,
+                detailTitle: '1. Input Signal & Derivative Load',
+                detailText: `Maximum signal slope is 2π·f_m·A_m = ${dmResult.maxSignalSlopeVPerS.toFixed(1)} V/s.`,
+              },
+              {
+                id: 'dm_cmp',
+                title: 'Error Comp.',
+                kind: 'comparator',
+                metric: 'x[n] − x̂[n]',
+                formula: 'e[n] = x(nTs) − x̂[n−1]',
+                tone: 'sky',
+                arrowLabel: 'e[n]',
+                arrowSubLabel: 'error',
+                detailTitle: '2. Comparator Subtractor',
+                detailText: `Compares current sample x[n] against previous staircase approximation x̂[n−1].`,
+              },
+              {
+                id: 'dm_q',
+                title: '1-Bit Quantizer',
+                metric: `R_b = ${dmFs} bps`,
+                subtext: 'sgn(e[n]) ∈ {−1,+1}',
+                formula: 'Δ·f_s ≥ 2π·fm·Am',
+                glyph: 'quantizer',
+                tone: dmResult.regime === 'SLOPE_OVERLOAD' ? 'amber' : 'violet',
+                arrowLabel: 'b[n]',
+                arrowSubLabel: '1-bit',
+                detailTitle: '3. 1-Bit Polarity Decision',
+                detailText: `Outputs single bit +1 if x[n] ≥ x̂[n−1] else −1 at oversampling rate ${dmFs} Hz.`,
+              },
+              {
+                id: 'dm_rx',
+                title: 'Rx Integrator + LPF',
+                metric: `SNR ${dmResult.filteredSqnrDb.toFixed(2)} dB`,
+                subtext: `Δ_opt = ${dmResult.optimalStepSizeV.toFixed(3)} V`,
+                formula: 'x̂[n] = x̂[n−1] + Δ·b[n]',
+                glyph: 'integ',
+                tone: 'emerald',
+                detailTitle: '4. Receiver Staircase Integrator & LPF',
+                detailText: `Accumulates ±Δ steps and smooths staircase edges with a lowpass filter to recover m̂(t).`,
+              },
+            ]}
+            feedbackLoops={[
+              {
+                id: 'dm_acc',
+                fromNodeId: 'dm_q',
+                toNodeId: 'dm_cmp',
+                title: 'Step Δ + Delay z⁻¹',
+                metric: `Δ = ${dmStep.toFixed(2)} V (Δ·f_s = ${dmResult.maxDmSlopeVPerS.toFixed(0)} V/s)`,
+                formula: 'x̂[n] = x̂[n−1] ± Δ',
+                tone: dmResult.regime === 'SLOPE_OVERLOAD' ? 'amber' : 'sky',
+                detailTitle: 'Feedback Step Gain & Accumulator',
+                detailText: `Updates staircase prediction x̂[n] = x̂[n−1] ± ${dmStep.toFixed(2)} V. Optimal balanced step size is ~${dmResult.optimalStepSizeV.toFixed(3)} V.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <SelectControl
               label="Modulating Signal Type"
@@ -994,7 +1268,8 @@ export const SamplingCodingPage: React.FC = () => {
               ]}
             />
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

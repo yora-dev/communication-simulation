@@ -10,6 +10,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
+import { BlockDiagramCard } from '../components/BlockDiagramCard';
 import { SelectControl, SliderControl, ValidationBanner } from '../components/ControlDeck';
 import { MeasurementsPanel } from '../components/MeasurementsPanel';
 import { SignalPlot } from '../components/SignalPlot';
@@ -416,9 +417,9 @@ export const MediaCommPage: React.FC = () => {
   return (
     <div className="space-y-4">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 sm:px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-bold text-slate-900">
             Multimedia Communication Lab: Real Audio & Video Transmission
           </h1>
           <p className="text-xs text-slate-500">
@@ -428,7 +429,7 @@ export const MediaCommPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setActiveTab('audio')}
@@ -470,7 +471,77 @@ export const MediaCommPage: React.FC = () => {
       {/* TAB 1: AUDIO UPLOAD & PASSBAND COMMUNICATION                      */}
       {/* ================================================================= */}
       {activeTab === 'audio' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Audio Passband Communication Pipeline"
+            subtitle="Real decoded audio resampled to RF rate, modulated onto carrier, corrupted by AWGN, demodulated, and played back"
+            rightBadge={`fc = ${(AUDIO_CARRIER_FREQ_HZ / 1000).toFixed(0)} kHz · fs_RF = ${(AUDIO_RF_RATE_HZ / 1000).toFixed(0)} kHz`}
+            defaultSelectedId="a_mod"
+            nodes={[
+              {
+                id: 'a_src',
+                title: 'Audio Input',
+                metric: audioClip ? `${audioClip.durationSec.toFixed(1)} s` : '22.05 kHz',
+                subtext: audioClip ? `${(audioClip.originalSampleRate / 1000).toFixed(1)} kHz` : 'Upload WAV/MP3',
+                formula: `fs_bb = ${AUDIO_BASEBAND_RATE_HZ} Hz`,
+                glyph: 'wave',
+                tone: 'slate',
+                arrowLabel: 'm(t)',
+                arrowSubLabel: `${(AUDIO_BASEBAND_RATE_HZ / 1000).toFixed(1)} kS/s`,
+                detailTitle: '1. Decoded Mono Audio Baseband',
+                detailText: `Resampled to ${AUDIO_BASEBAND_RATE_HZ} Hz baseband audio (max ${AUDIO_MAX_DURATION_SEC} s) and upsampled to ${AUDIO_RF_RATE_HZ} Hz for RF modulation.`,
+              },
+              {
+                id: 'a_mod',
+                title: MODULATION_CATALOG[audioModType].shortName,
+                metric: `fc = ${(AUDIO_CARRIER_FREQ_HZ / 1000).toFixed(0)} kHz`,
+                subtext:
+                  audioModType === 'am_conventional'
+                    ? `μ = ${audioAmIndex.toFixed(2)}`
+                    : audioModType === 'fm'
+                    ? `Δf = ${audioFmDevHz} Hz`
+                    : audioModType === 'pm'
+                    ? `Δθ = ${audioPmDevRad} rad`
+                    : 'Passband',
+                formula: `fs_RF = ${(AUDIO_RF_RATE_HZ / 1000).toFixed(0)} kHz`,
+                glyph: audioModType === 'fm' || audioModType === 'pm' ? 'vco' : 'oscillator',
+                tone: 'sky',
+                arrowLabel: 's(t)',
+                arrowSubLabel: `${(AUDIO_CARRIER_FREQ_HZ / 1000).toFixed(0)} kHz RF`,
+                detailTitle: `2. Audio Passband Modulator (${MODULATION_CATALOG[audioModType].name})`,
+                detailText: `Translates real speech/music up to ${(AUDIO_CARRIER_FREQ_HZ / 1000).toFixed(0)} kHz carrier using ${MODULATION_CATALOG[audioModType].shortName}.`,
+              },
+              {
+                id: 'a_ch',
+                title: 'Loss + AWGN',
+                metric: audioNoiseEnabled ? `SNR ${audioSnrDb} dB` : 'Clean',
+                subtext: `Loss -${audioAttenDb} dB`,
+                formula: 'r(t) = G·s(t)+n(t)',
+                glyph: 'noise',
+                tone: audioNoiseEnabled ? 'amber' : 'slate',
+                arrowLabel: 'r(t)',
+                arrowSubLabel: audioNoiseEnabled ? `SNR ${audioSnrDb}dB` : 'ideal',
+                detailTitle: '3. Attenuating AWGN Channel',
+                detailText: `Applies ${audioAttenDb} dB path loss and seeded Box-Muller Gaussian noise (seed #${audioSeed}) across the RF passband.`,
+              },
+              {
+                id: 'a_rx',
+                title: DEMODULATOR_CATALOG[audioDemodType].shortName,
+                metric: audioAgcEnabled ? 'AGC + LPF' : 'LPF',
+                subtext:
+                  audioResult && audioResult.metrics.alignedOutputSnrDb !== null
+                    ? `SNR_o ${audioResult.metrics.alignedOutputSnrDb.toFixed(1)} dB`
+                    : 'Audio Out',
+                formula: 'LPF → WAV DAC',
+                glyph: audioDemodType.startsWith('envelope') ? 'diode' : 'lpf',
+                tone: 'emerald',
+                detailTitle: `4. Audio Receiver (${DEMODULATOR_CATALOG[audioDemodType].name})`,
+                detailText: `Demodulates r(t), applies baseband audio lowpass filtering, normalizes playback gain, and writes recovered WAV audio.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Left Deck */}
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             {/* Section 1: Input */}
@@ -761,8 +832,8 @@ export const MediaCommPage: React.FC = () => {
               <>
                 {/* Separate Original & Recovered Audio Players */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-slate-900">
                         Original Audio Input m(t)
                       </h3>
@@ -771,7 +842,7 @@ export const MediaCommPage: React.FC = () => {
                       </span>
                     </div>
                     <audio ref={origAudioRef} controls src={origAudioUrl} className="w-full h-9" />
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => origAudioRef.current?.play()}
@@ -800,8 +871,8 @@ export const MediaCommPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-slate-900">
                         Demodulated Audio Output m̂(t)
                       </h3>
@@ -810,7 +881,7 @@ export const MediaCommPage: React.FC = () => {
                       </span>
                     </div>
                     <audio ref={recAudioRef} controls src={recAudioUrl} className="w-full h-9" />
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => recAudioRef.current?.play()}
@@ -1002,14 +1073,91 @@ export const MediaCommPage: React.FC = () => {
               </>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* ================================================================= */}
       {/* TAB 2: VIDEO UPLOAD & SIMPLIFIED DIGITAL VIDEO TRANSMISSION       */}
       {/* ================================================================= */}
       {activeTab === 'video' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <>
+          <BlockDiagramCard
+            title="Digital Video Frame Compression & Passband Transmission Pipeline"
+            subtitle="Extracts RGB/YCbCr frames, encodes via 8×8 DCT or Pixel-PCM, modulates bits over BPSK/QPSK, and reconstructs frames"
+            rightBadge={`${videoCodec === 'dct_8x8' ? `DCT Q=${videoDctQuality}` : `${videoPcmBits}-bit PCM`} · ${videoMod.toUpperCase()} @ Eb/N0=${videoEbN0Db} dB`}
+            defaultSelectedId="v_codec"
+            nodes={[
+              {
+                id: 'v_src',
+                title: 'Video Frames',
+                metric: videoClip ? `${videoClip.frames.length} frames` : videoResMode,
+                subtext: `${videoTargetFps} fps`,
+                formula: 'RGB → YCbCr 4:4:4',
+                glyph: 'sampler',
+                tone: 'slate',
+                arrowLabel: 'YCbCr',
+                arrowSubLabel: `${videoTargetFps} fps`,
+                detailTitle: '1. Video Frame Extractor',
+                detailText: `Samples video frames at ${videoTargetFps} fps (${videoResMode} resolution, max ${VIDEO_MAX_DURATION_SEC} s) and converts pixels to YCbCr luminance/chroma.`,
+              },
+              {
+                id: 'v_codec',
+                title: videoCodec === 'dct_8x8' ? '8×8 DCT Codec' : 'Pixel-PCM',
+                metric: videoCodec === 'dct_8x8' ? `Q = ${videoDctQuality}` : `${videoPcmBits} bits/px`,
+                subtext: 'Bit Encoder',
+                formula: videoCodec === 'dct_8x8' ? 'F(u,v)=DCT2(8×8)' : `L = 2^${videoPcmBits} levels`,
+                glyph: 'codec',
+                tone: 'violet',
+                arrowLabel: 'bits',
+                arrowSubLabel: videoResult ? `${videoResult.channelRateKbps.toFixed(0)} kbps` : 'packets',
+                detailTitle: '2. Source Compression Encoder',
+                detailText:
+                  videoCodec === 'dct_8x8'
+                    ? `Applies 2D 8×8 block DCT, quantization (quality ${videoDctQuality}), and binary packetization.`
+                    : `Uniformly quantizes pixel intensities to ${videoPcmBits} bits/sample into raw binary packets.`,
+              },
+              {
+                id: 'v_mod',
+                title: `${videoMod.toUpperCase()} Tx`,
+                metric: videoMod === 'qpsk' ? '2 bits/sym' : '1 bit/sym',
+                subtext: 'Passband',
+                formula: videoMod === 'qpsk' ? 'I·cos − Q·sin' : '±√Eb·cos(ωct)',
+                glyph: 'constellation',
+                tone: 'sky',
+                arrowLabel: 's(t)',
+                arrowSubLabel: `${videoMod.toUpperCase()}`,
+                detailTitle: `3. Digital Modulator (${videoMod.toUpperCase()})`,
+                detailText: `Maps compressed video bit packets onto ${videoMod.toUpperCase()} constellation symbols.`,
+              },
+              {
+                id: 'v_ch',
+                title: 'AWGN + Loss',
+                metric: videoNoiseEnabled ? `Eb/N0 ${videoEbN0Db} dB` : 'Noise-Free',
+                subtext: `Pkt Loss ${videoPacketLossPct}%`,
+                formula: 'P_b = Q(√(2Eb/N0))',
+                glyph: 'noise',
+                tone: videoNoiseEnabled || videoPacketLossPct > 0 ? 'amber' : 'slate',
+                arrowLabel: 'rx bits',
+                arrowSubLabel: `${videoPacketLossPct}% drops`,
+                detailTitle: '4. Noisy Channel & Packet Drops',
+                detailText: `Injects channel AWGN at Eb/N0 = ${videoEbN0Db} dB and drops ${videoPacketLossPct}% of packets (concealed at decoder).`,
+              },
+              {
+                id: 'v_dec',
+                title: 'Rx Decoder',
+                metric: videoResult ? `PSNR ${videoResult.averagePsnrDb.toFixed(1)} dB` : 'IDCT / Canvas',
+                subtext: videoResult ? `BER ${(videoResult.overallBer * 100).toFixed(2)}%` : 'Reconstruct',
+                formula: videoCodec === 'dct_8x8' ? 'IDCT + Conceal' : 'PCM → YCbCr→RGB',
+                glyph: 'codec',
+                tone: 'emerald',
+                detailTitle: '5. Demodulator & Frame Reconstruction',
+                detailText: `Recovers bits, computes bit error rate, runs inverse DCT/PCM decoding, and renders side-by-side reconstructed frames.`,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Left Video Controls */}
           <div className="xl:col-span-4 space-y-4 bg-white border border-slate-200 rounded-lg p-4">
             <div className="space-y-2.5">
@@ -1042,7 +1190,7 @@ export const MediaCommPage: React.FC = () => {
                 Load Synthetic Motion Test Clip (3.0 s)
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <SelectControl
                   label="Frame Grid Size"
                   value={videoResMode}
@@ -1236,8 +1384,8 @@ export const MediaCommPage: React.FC = () => {
             {videoClip && (
               <>
                 {videoPreviewUrl && (
-                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-                    <div className="flex items-center justify-between">
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-slate-900">
                         Uploaded Original Video Player
                       </h3>
@@ -1256,9 +1404,9 @@ export const MediaCommPage: React.FC = () => {
                 )}
 
                 {/* Side-by-Side Frame Players */}
-                <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+                <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="text-sm font-semibold text-slate-900">
                         Synchronized Original vs Reconstructed Video Playback
                       </h3>
@@ -1269,7 +1417,7 @@ export const MediaCommPage: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setIsPlayingFrames((p) => !p)}
@@ -1426,7 +1574,8 @@ export const MediaCommPage: React.FC = () => {
               </>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

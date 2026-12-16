@@ -326,11 +326,11 @@ export const SpectrogramPlot: React.FC<SpectrogramPlotProps> = ({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
+    <div className="bg-white border border-slate-200 rounded-lg p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 truncate">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-slate-900 leading-snug">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5 break-words">{subtitle}</p>}
         </div>
         <button
           type="button"
@@ -346,12 +346,12 @@ export const SpectrogramPlot: React.FC<SpectrogramPlotProps> = ({
         <canvas
           ref={canvasRef}
           style={{ width: '100%', height: `${height}px` }}
-          className="cursor-crosshair block select-none"
+          className="cursor-crosshair block select-none touch-pan-y"
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoverData(null)}
         />
         {hoverData && (
-          <div className="pointer-events-none absolute top-2 right-16 bg-white/95 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 shadow-sm">
+          <div className="pointer-events-none absolute top-2 right-2 sm:right-16 max-w-[calc(100%-16px)] bg-white/95 border border-slate-200 rounded px-2.5 py-1.5 text-[11px] font-mono tabular-nums text-slate-700 shadow-sm">
             <div>t = {hoverData.t.toFixed(3)} s</div>
             <div>f = {hoverData.f.toFixed(1)} Hz</div>
             <div>|X| = {hoverData.db.toFixed(1)} dBV</div>
@@ -359,7 +359,7 @@ export const SpectrogramPlot: React.FC<SpectrogramPlotProps> = ({
         )}
       </div>
 
-      <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
         <span>STFT Waterfall · FFT = {stft.effectiveFft} pts · {windowType} window</span>
         <span className="font-mono tabular-nums">Δf = {stft.binSpacing.toFixed(1)} Hz</span>
       </div>
