@@ -756,48 +756,48 @@ export const Chapter4Page: React.FC = () => {
                   },
                 ]}
               />
-            </div>
 
-            <MeasurementsPanel
-              title="Pre-Detection & Post-Detection SNR Analysis (1 Ω Reference)"
-              showTheoreticalColumn
-              rows={[
-                {
-                  label: 'Channel Input Signal / Noise Power',
-                  measured: `${noiseAnalysis.channelInputPowerW.toExponential(3)} W / ${noiseAnalysis.channelNoisePowerW.toExponential(3)} W`,
-                  note: `Full Nyquist band f_s/2 = ${samplingRate / 2} Hz`,
-                },
-                {
-                  label: 'Channel Input SNR (Linear / dB)',
-                  theoretical: `${Math.pow(10, channelSnrDb / 10).toFixed(2)} (${channelSnrDb.toFixed(2)} dB)`,
-                  measured: `${noiseAnalysis.channelSnrLinear.toFixed(2)} (${noiseAnalysis.channelSnrDb.toFixed(2)} dB)`,
-                },
-                {
-                  label: `Pre-Detection IF Bandpass SNR (B_IF = ${noiseAnalysis.ifBandwidthHz.toFixed(0)} Hz)`,
-                  theoretical: `${noiseAnalysis.preDetectionTheoreticalSnrLinear.toFixed(2)} (${noiseAnalysis.preDetectionTheoreticalSnrDb.toFixed(2)} dB)`,
-                  measured: `${noiseAnalysis.preDetectionMeasuredSnrLinear.toFixed(2)} (${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(2)} dB)`,
-                },
-                {
-                  label: 'Baseband Benchmark γ = S_i / (N_0·W)',
-                  theoretical: `${noiseAnalysis.gammaBasebandTheoreticalLinear.toFixed(2)} (${noiseAnalysis.gammaBasebandTheoreticalDb.toFixed(2)} dB)`,
-                  measured: `W = ${noiseAnalysis.basebandBandwidthHz.toFixed(0)} Hz`,
-                },
-                {
-                  label: 'Post-Detection Output Signal / Noise Power',
-                  measured: `${noiseAnalysis.postDetectionMeasuredSignalPowerW.toExponential(3)} W / ${noiseAnalysis.postDetectionMeasuredNoisePowerW.toExponential(3)} W`,
-                },
-                {
-                  label: 'Post-Detection Output SNR (Linear / dB)',
-                  theoretical: `${noiseAnalysis.postDetectionTheoreticalSnrLinear.toFixed(2)} (${noiseAnalysis.postDetectionTheoreticalSnrDb.toFixed(2)} dB)`,
-                  measured: `${noiseAnalysis.postDetectionMeasuredSnrLinear.toFixed(2)} (${noiseAnalysis.postDetectionMeasuredSnrDb.toFixed(2)} dB)`,
-                },
-                {
-                  label: 'Demodulator Processing Gain (SNR_out - SNR_IF)',
-                  theoretical: `${noiseAnalysis.processingGainTheoreticalDb >= 0 ? '+' : ''}${noiseAnalysis.processingGainTheoreticalDb.toFixed(2)} dB`,
-                  measured: `${noiseAnalysis.processingGainMeasuredDb >= 0 ? '+' : ''}${noiseAnalysis.processingGainMeasuredDb.toFixed(2)} dB`,
-                },
-              ]}
-            />
+              <MeasurementsPanel
+                title="Pre-Detection & Post-Detection SNR Analysis (1 Ω Reference)"
+                showTheoreticalColumn
+                rows={[
+                  {
+                    label: 'Channel Input Signal / Noise Power',
+                    measured: `${noiseAnalysis.channelInputPowerW.toExponential(3)} W / ${noiseAnalysis.channelNoisePowerW.toExponential(3)} W`,
+                    note: `Full Nyquist band f_s/2 = ${samplingRate / 2} Hz`,
+                  },
+                  {
+                    label: 'Channel Input SNR (Linear / dB)',
+                    theoretical: `${Math.pow(10, channelSnrDb / 10).toFixed(2)} (${channelSnrDb.toFixed(2)} dB)`,
+                    measured: `${noiseAnalysis.channelSnrLinear.toFixed(2)} (${noiseAnalysis.channelSnrDb.toFixed(2)} dB)`,
+                  },
+                  {
+                    label: `Pre-Detection IF Bandpass SNR (B_IF = ${noiseAnalysis.ifBandwidthHz.toFixed(0)} Hz)`,
+                    theoretical: `${noiseAnalysis.preDetectionTheoreticalSnrLinear.toFixed(2)} (${noiseAnalysis.preDetectionTheoreticalSnrDb.toFixed(2)} dB)`,
+                    measured: `${noiseAnalysis.preDetectionMeasuredSnrLinear.toFixed(2)} (${noiseAnalysis.preDetectionMeasuredSnrDb.toFixed(2)} dB)`,
+                  },
+                  {
+                    label: 'Baseband Benchmark γ = S_i / (N_0·W)',
+                    theoretical: `${noiseAnalysis.gammaBasebandTheoreticalLinear.toFixed(2)} (${noiseAnalysis.gammaBasebandTheoreticalDb.toFixed(2)} dB)`,
+                    measured: `W = ${noiseAnalysis.basebandBandwidthHz.toFixed(0)} Hz`,
+                  },
+                  {
+                    label: 'Post-Detection Output Signal / Noise Power',
+                    measured: `${noiseAnalysis.postDetectionMeasuredSignalPowerW.toExponential(3)} W / ${noiseAnalysis.postDetectionMeasuredNoisePowerW.toExponential(3)} W`,
+                  },
+                  {
+                    label: 'Post-Detection Output SNR (Linear / dB)',
+                    theoretical: `${noiseAnalysis.postDetectionTheoreticalSnrLinear.toFixed(2)} (${noiseAnalysis.postDetectionTheoreticalSnrDb.toFixed(2)} dB)`,
+                    measured: `${noiseAnalysis.postDetectionMeasuredSnrLinear.toFixed(2)} (${noiseAnalysis.postDetectionMeasuredSnrDb.toFixed(2)} dB)`,
+                  },
+                  {
+                    label: 'Demodulator Processing Gain (SNR_out - SNR_IF)',
+                    theoretical: `${noiseAnalysis.processingGainTheoreticalDb >= 0 ? '+' : ''}${noiseAnalysis.processingGainTheoreticalDb.toFixed(2)} dB`,
+                    measured: `${noiseAnalysis.processingGainMeasuredDb >= 0 ? '+' : ''}${noiseAnalysis.processingGainMeasuredDb.toFixed(2)} dB`,
+                  },
+                ]}
+              />
+            </div>
           </div>
           </div>
         </>
@@ -1289,40 +1289,6 @@ export const Chapter4Page: React.FC = () => {
               ]}
             />
 
-            <MeasurementsPanel
-              title="Two-Port Receiver Noise Breakdown"
-              rows={[
-                {
-                  label: 'Input Signal / Noise Power',
-                  measured: `${formatWatts(sInMw * 1e-3)} / ${formatWatts(nInUw * 1e-6)}`,
-                },
-                {
-                  label: 'Output Signal / Noise Power',
-                  measured: `${formatWatts(nfResult.signalOutComputedW)} / ${formatWatts(nfResult.noiseOutComputedW)}`,
-                },
-                {
-                  label: 'Receiver Power Gain (G)',
-                  measured: `${nfResult.gainLinear.toFixed(3)}× (${nfResult.gainDb.toFixed(2)} dB)`,
-                },
-                {
-                  label: 'Input / Output SNR (Linear)',
-                  measured: `${nfResult.snrInLinear.toFixed(2)} → ${nfResult.snrOutLinear.toFixed(2)}`,
-                },
-                {
-                  label: 'Noise Factor (F = SNR_in / SNR_out)',
-                  measured: `${nfResult.noiseFactorF.toFixed(4)} (linear)`,
-                },
-                {
-                  label: 'Noise Figure (NF = 10 log10 F)',
-                  measured: `${nfResult.noiseFigureDb.toFixed(3)} dB`,
-                },
-                {
-                  label: 'Equivalent Input Noise Temperature (T_e = 290(F - 1))',
-                  measured: `${nfResult.equivalentNoiseTempK.toFixed(1)} K`,
-                },
-              ]}
-            />
-
             {/* Cascaded Friis Noise Figure Section */}
             <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1427,6 +1393,40 @@ export const Chapter4Page: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            <MeasurementsPanel
+              title="Two-Port Receiver Noise Breakdown"
+              rows={[
+                {
+                  label: 'Input Signal / Noise Power',
+                  measured: `${formatWatts(sInMw * 1e-3)} / ${formatWatts(nInUw * 1e-6)}`,
+                },
+                {
+                  label: 'Output Signal / Noise Power',
+                  measured: `${formatWatts(nfResult.signalOutComputedW)} / ${formatWatts(nfResult.noiseOutComputedW)}`,
+                },
+                {
+                  label: 'Receiver Power Gain (G)',
+                  measured: `${nfResult.gainLinear.toFixed(3)}× (${nfResult.gainDb.toFixed(2)} dB)`,
+                },
+                {
+                  label: 'Input / Output SNR (Linear)',
+                  measured: `${nfResult.snrInLinear.toFixed(2)} → ${nfResult.snrOutLinear.toFixed(2)}`,
+                },
+                {
+                  label: 'Noise Factor (F = SNR_in / SNR_out)',
+                  measured: `${nfResult.noiseFactorF.toFixed(4)} (linear)`,
+                },
+                {
+                  label: 'Noise Figure (NF = 10 log10 F)',
+                  measured: `${nfResult.noiseFigureDb.toFixed(3)} dB`,
+                },
+                {
+                  label: 'Equivalent Input Noise Temperature (T_e = 290(F - 1))',
+                  measured: `${nfResult.equivalentNoiseTempK.toFixed(1)} K`,
+                },
+              ]}
+            />
           </div>
           </div>
         </>
@@ -1884,38 +1884,38 @@ export const Chapter4Page: React.FC = () => {
                   },
                 ]}
               />
-            </div>
 
-            <MeasurementsPanel
-              title="Complete Friis Link Budget Ledger"
-              rows={[
-                { label: 'Transmitter Output Power (P_tx)', measured: `${txPowerDbm.toFixed(2)} dBm` },
-                {
-                  label: 'Effective Isotropic Radiated Power (EIRP = P_tx + G_tx)',
-                  measured: `${linkBudgetResult.eirpDbm.toFixed(2)} dBm`,
-                },
-                {
-                  label: 'Free-Space Path Loss (FSPL = 20 log10(4πdf/c))',
-                  measured: `-${linkBudgetResult.fsplDb.toFixed(2)} dB`,
-                },
-                {
-                  label: 'Receiver Antenna Gain / System Loss (+G_rx - L_sys)',
-                  measured: `${(rxGainDbi - sysLossDb) >= 0 ? '+' : ''}${(rxGainDbi - sysLossDb).toFixed(2)} dB`,
-                },
-                {
-                  label: 'Received Signal Power (P_rx)',
-                  measured: `${linkBudgetResult.receivedPowerDbm.toFixed(2)} dBm (${formatWatts(linkBudgetResult.receivedPowerW)})`,
-                },
-                {
-                  label: 'Gross Margin (P_rx - S_min)',
-                  measured: `${linkBudgetResult.grossMarginDb >= 0 ? '+' : ''}${linkBudgetResult.grossMarginDb.toFixed(2)} dB`,
-                },
-                {
-                  label: 'Net Margin After Fade Allowance',
-                  measured: `${linkBudgetResult.linkMarginDb >= 0 ? '+' : ''}${linkBudgetResult.linkMarginDb.toFixed(2)} dB`,
-                },
-              ]}
-            />
+              <MeasurementsPanel
+                title="Complete Friis Link Budget Ledger"
+                rows={[
+                  { label: 'Transmitter Output Power (P_tx)', measured: `${txPowerDbm.toFixed(2)} dBm` },
+                  {
+                    label: 'Effective Isotropic Radiated Power (EIRP = P_tx + G_tx)',
+                    measured: `${linkBudgetResult.eirpDbm.toFixed(2)} dBm`,
+                  },
+                  {
+                    label: 'Free-Space Path Loss (FSPL = 20 log10(4πdf/c))',
+                    measured: `-${linkBudgetResult.fsplDb.toFixed(2)} dB`,
+                  },
+                  {
+                    label: 'Receiver Antenna Gain / System Loss (+G_rx - L_sys)',
+                    measured: `${(rxGainDbi - sysLossDb) >= 0 ? '+' : ''}${(rxGainDbi - sysLossDb).toFixed(2)} dB`,
+                  },
+                  {
+                    label: 'Received Signal Power (P_rx)',
+                    measured: `${linkBudgetResult.receivedPowerDbm.toFixed(2)} dBm (${formatWatts(linkBudgetResult.receivedPowerW)})`,
+                  },
+                  {
+                    label: 'Gross Margin (P_rx - S_min)',
+                    measured: `${linkBudgetResult.grossMarginDb >= 0 ? '+' : ''}${linkBudgetResult.grossMarginDb.toFixed(2)} dB`,
+                  },
+                  {
+                    label: 'Net Margin After Fade Allowance',
+                    measured: `${linkBudgetResult.linkMarginDb >= 0 ? '+' : ''}${linkBudgetResult.linkMarginDb.toFixed(2)} dB`,
+                  },
+                ]}
+              />
+            </div>
           </div>
           </div>
         </>

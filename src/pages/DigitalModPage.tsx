@@ -419,7 +419,6 @@ export const DigitalModPage: React.FC = () => {
               </div>
             </div>
           </div>
-
           <MeasurementsPanel
             title="Digital Link & BER Measurements"
             showTheoreticalColumn

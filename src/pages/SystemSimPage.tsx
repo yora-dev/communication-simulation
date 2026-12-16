@@ -1459,38 +1459,38 @@ export const SystemSimPage: React.FC<{ preset?: SystemSimPreset | null }> = ({ p
                           },
                         ]}
                       />
-                    </div>
-                  )}
+                  </div>
+                )}
 
-                  <MeasurementsPanel
-                    title="Uploaded Audio End-to-End Link Metrics"
-                    rows={[
-                      {
-                        label: 'Active Chain',
-                        measured: `${modMeta.name} → ${demodMeta.name}`,
-                      },
-                      {
-                        label: 'Normalized Correlation (r)',
-                        measured: audioResult.metrics.normalizedCorrelation.toFixed(4),
-                      },
-                      {
-                        label: 'Aligned Output SNR / Aligned MSE',
-                        measured: `${
-                          audioResult.metrics.alignedOutputSnrDb !== null
-                            ? `${audioResult.metrics.alignedOutputSnrDb.toFixed(2)} dB`
-                            : '—'
-                        } · MSE = ${audioResult.metrics.alignedMse.toExponential(3)}`,
-                      },
-                      {
-                        label: 'Estimated RF Bandwidth',
-                        measured: `${(audioResult.estimatedRfBandwidthHz / 1000).toFixed(2)} kHz`,
-                      },
-                    ]}
-                  />
-                </>
-              )}
-            </>
-          )}
+                <MeasurementsPanel
+                  title="Uploaded Audio End-to-End Link Metrics"
+                  rows={[
+                    {
+                      label: 'Active Chain',
+                      measured: `${modMeta.name} → ${demodMeta.name}`,
+                    },
+                    {
+                      label: 'Normalized Correlation (r)',
+                      measured: audioResult.metrics.normalizedCorrelation.toFixed(4),
+                    },
+                    {
+                      label: 'Aligned Output SNR / Aligned MSE',
+                      measured: `${
+                        audioResult.metrics.alignedOutputSnrDb !== null
+                          ? `${audioResult.metrics.alignedOutputSnrDb.toFixed(2)} dB`
+                          : '—'
+                      } · MSE = ${audioResult.metrics.alignedMse.toExponential(3)}`,
+                    },
+                    {
+                      label: 'Estimated RF Bandwidth',
+                      measured: `${(audioResult.estimatedRfBandwidthHz / 1000).toFixed(2)} kHz`,
+                    },
+                  ]}
+                />
+              </>
+            )}
+          </>
+        )}
 
           {/* Educational Theory & Method Reference Card */}
           <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3 text-xs text-slate-700">

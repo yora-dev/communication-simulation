@@ -315,7 +315,6 @@ export const OfdmPage: React.FC = () => {
               height={270}
             />
           </div>
-
           <MeasurementsPanel
             title="OFDM System & Link Performance"
             showTheoreticalColumn

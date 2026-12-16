@@ -350,7 +350,6 @@ export const PulseModPage: React.FC = () => {
               },
             ]}
           />
-
           <MeasurementsPanel
             title="PAM vs PWM vs PPM Comparison"
             rows={[
