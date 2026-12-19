@@ -6,6 +6,7 @@ import {
   BookOpen,
   Cpu,
   Film,
+  Gauge,
   GitCompare,
   HelpCircle,
   Layers,
@@ -25,6 +26,7 @@ import { HelpModal } from './components/HelpModal';
 import { AmLabPage, type AmLabPreset } from './pages/AmLabPage';
 import { ChannelLabPage } from './pages/ChannelLabPage';
 import { Chapter4Page } from './pages/Chapter4Page';
+import { Chapter6Page } from './pages/Chapter6Page';
 import { ComparePage, type ComparePreset } from './pages/ComparePage';
 import { DashboardPage, type NavPageId } from './pages/DashboardPage';
 import { DigitalModPage } from './pages/DigitalModPage';
@@ -76,6 +78,12 @@ const SIDEBAR_GROUPS: {
       { id: 'pulse_mod', label: 'Pulse Mod (PAM/PWM/PPM)', icon: Cpu },
       { id: 'digital_mod', label: 'Digital Mod (ASK–16QAM)', icon: Binary },
       { id: 'ofdm_lab', label: 'Introductory OFDM', icon: Layers },
+    ],
+  },
+  {
+    groupLabel: 'Digital Reception (Ch. 6)',
+    items: [
+      { id: 'chapter6_rx', label: 'Reception, BER & AMC', icon: Gauge },
     ],
   },
   {
@@ -360,6 +368,7 @@ export default function App() {
           {activePage === 'pulse_mod' && <PulseModPage />}
           {activePage === 'digital_mod' && <DigitalModPage />}
           {activePage === 'ofdm_lab' && <OfdmPage />}
+          {activePage === 'chapter6_rx' && <Chapter6Page />}
           {activePage === 'theory' && (
             <TheoryPage
               onLaunchExperiment={handleLaunchExperiment}

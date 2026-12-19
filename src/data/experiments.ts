@@ -4,7 +4,8 @@ export type TheoryChapterTag =
   | 'Ch. 1–2 · Signals & Spectra'
   | 'Ch. 3 · Analog Modulation'
   | 'Ch. 4 · Receivers & Noise'
-  | 'Ch. 5 · Digital & OFDM';
+  | 'Ch. 5 · Digital & OFDM'
+  | 'Ch. 6 · Digital Reception';
 
 export interface TheoryEquation {
   label: string;
@@ -539,6 +540,90 @@ export const THEORY_SECTIONS: TheorySection[] = [
     ],
     relatedLab: { label: 'Open Digital Mod / OFDM Lab', target: 'digital_mod' },
   },
+  {
+    id: 'ch6_detection_nn',
+    chapterTag: 'Ch. 6 · Digital Reception',
+    title: '08. Matched Filtering, Coherent vs. Non-Coherent Detection & Neural Receivers',
+    summary:
+      'Optimal digital reception projects each received waveform onto its known signal basis (matched filter) and applies a maximum-likelihood decision threshold. When phase tracking is unavailable or too costly, non-coherent envelope or differential detection trades modest SNR penalty for simplicity.',
+    intuition:
+      'A matched filter is the time-reversed template of the pulse you are looking for—correlation peaks exactly at t = T_s because the signal aligns constructively while white noise adds incoherently. A trained linear perceptron discovers the very same impulse response h[n] ∝ s_1[n] − s_0[n] directly from labeled noisy examples via gradient descent.',
+    equations: [
+      {
+        label: 'Matched Filter & Output SNR',
+        formula: 'h_opt(t) = s*(T_s − t),   SNR_out,max = 2·E_b / N_0',
+        note: 'Achieves Bayes-optimal error probability in linear AWGN with accurate timing',
+      },
+      {
+        label: 'Coherent Phase-Mismatch Penalty',
+        formula: 'y(T_s) = ±√E_b·cos(Δφ) + n_k   ⇒   BER = Q(√(2·E_b/N_0)·cos(Δφ))',
+        note: 'Carrier phase error Δφ degrades coherent SNR by cos²(Δφ)',
+      },
+      {
+        label: 'Neural Receiver Equivalent Form',
+        formula: 'ŷ = σ(wᵀx + b)  (Perceptron)   |   σ(W₂ tanh(W₁x + b₁) + b₂)  (MLP)',
+        note: 'MLP hidden nonlinearities help adapt around clipping and impulsive noise',
+      },
+    ],
+    keyPoints: [
+      'Equal-prior binary AWGN detection sets the optimal coherent threshold midway between projected symbol means.',
+      'Shifting threshold γ trades False Alarm probability P(b̂=1|b=0) against Missed Detect probability P(b̂=0|b=1).',
+      'Non-coherent detectors (OOK envelope, BFSK dual envelope, DBPSK differential) remove LO phase sensitivity at roughly 1–3 dB SNR cost.',
+    ],
+    workedExample: {
+      problem:
+        'A coherent BPSK link operates at E_b/N_0 = 8 dB (6.31 linear). How much SNR penalty does a 30° local oscillator phase error cause?',
+      solution:
+        'cos(30°) = 0.866, so cos²(30°) = 0.75. Loss = 10·log10(0.75) = −1.25 dB. Effective E_b/N_0 drops from 8.0 dB to 6.75 dB.',
+    },
+    commonPitfalls: [
+      'Attempting standard envelope detection on BPSK (constant envelope carries zero amplitude variation, so DBPSK is used instead).',
+      'Assuming a neural receiver can beat the matched filter in pure linear AWGN (matched filtering is mathematically optimal for Gaussian noise).',
+    ],
+    relatedLab: { label: 'Open Ch. 6 Reception & AI Lab', target: 'chapter6_rx' },
+  },
+  {
+    id: 'ch6_ber_tradeoffs_amc',
+    chapterTag: 'Ch. 6 · Digital Reception',
+    title: '09. BER Performance, Bandwidth–Power Trade-offs & AMC',
+    summary:
+      'Every digital modulation occupies a distinct point on the bandwidth–power plane bounded by Shannon’s channel capacity. Adaptive Modulation and Coding (AMC) dynamically selects constellation order M and FEC code rate R to track real-world fading channels.',
+    intuition:
+      'High-order QAM packs more bits per symbol into scarce spectrum but shrinks the distance between constellation points, demanding much higher SNR. Rather than sizing a cellular or Wi-Fi link for the worst-case fade, AMC shifts up to 256/1024-QAM near the base station and falls back to QPSK/BPSK at cell edge.',
+    equations: [
+      {
+        label: 'Shannon Bandwidth–Power Limit',
+        formula: 'η = C / B = log₂(1 + η·E_b/N_0)   ⇒   E_b/N_0 ≥ (2^η − 1) / η',
+        note: 'Absolute ultimate power limit as η → 0 is ln(2) ≈ −1.59 dB',
+      },
+      {
+        label: 'Raised-Cosine Bandwidth & Spectral Efficiency',
+        formula: 'B = R_s·(1 + α) = (R_b / log₂M)·(1 + α),   η = log₂(M) / (1 + α)',
+        note: 'Higher M reduces occupied bandwidth linearly with log₂(M)',
+      },
+      {
+        label: 'AMC Effective Goodput',
+        formula: 'R_eff = B · (1 − overhead) · (k · R_c) · (1 − BLER)',
+        note: 'Hysteresis ΔH suppresses ping-pong switching; delay D causes stale CQI',
+      },
+    ],
+    keyPoints: [
+      'Under equal average bit energy E_b, BPSK and QPSK share the exact same BER curve Q(√(2E_b/N_0)) while QPSK halves bandwidth.',
+      'RFID/remotes choose OOK for microwatt simplicity; Bluetooth chooses GFSK for nonlinear PA efficiency; satellite links favor PSK; Wi-Fi/LTE/5G rely on adaptive QAM.',
+      'Square M-QAM Gray-coded BER increases monotonically from 16-QAM to 64-QAM to 256-QAM for fixed E_b/N_0.',
+    ],
+    workedExample: {
+      problem:
+        'A 20 MHz channel uses 64-QAM (k = 6) with rate 5/6 coding and 20% CP/pilot overhead. Find peak error-free goodput.',
+      solution:
+        'Spectral efficiency before overhead = 6 × (5/6) = 5.0 b/s/Hz. With 20% overhead, η_net = 5.0 × 0.8 = 4.0 b/s/Hz. Net goodput = 20 MHz × 4.0 = 80 Mbps.',
+    },
+    commonPitfalls: [
+      'Comparing BER curves using unnormalized symbol energy E_s instead of average energy per bit E_b.',
+      'Ignoring feedback delay in AMC: stale CQI reports during fast fades trigger excessive BLER and HARQ retransmissions.',
+    ],
+    relatedLab: { label: 'Open Ch. 6 BER & AMC Lab', target: 'chapter6_rx' },
+  },
 ];
 
 export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
@@ -884,6 +969,49 @@ export const GUIDED_EXPERIMENTS: GuidedExperiment[] = [
     ],
     conclusion:
       'IFFT/FFT processing converts high-rate serial bitstreams into parallel orthogonal narrowband subcarriers.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch6_detection_ai',
+    number: 'Experiment 14',
+    title: 'Matched Filtering, Phase Error & Neural-Network Receiver Learning',
+    moduleTarget: 'chapter6_rx',
+    objective:
+      'Compare coherent vs. non-coherent detection under LO phase error, then verify that a trained neural receiver learns the classical matched-filter template from noisy signals.',
+    instructions: [
+      'In Tab 1 (Detection Methods), compare BPSK vs. DBPSK and increase LO Phase Error Δφ from 0° to 45°.',
+      'Shift Threshold Offset Δγ to ±0.3 and observe False Alarm vs. Missed Detect trade-offs in the decision histograms.',
+      'Switch to Tab 2 (Matched Filter & AI), train the Perceptron under pure AWGN, and inspect cosine similarity ρ and test agreement %.',
+      'Switch impairment to Nonlinear Clipping or Phase Offset and compare the MLP against the static matched filter.',
+    ],
+    parametersSummary: 'Ch. 6 Tabs 1–2 · Δφ = 0°–45° · Perceptron & MLP (16→8→1)',
+    expectedObservations: [
+      'Phase mismatch degrades coherent BPSK monotonically while non-coherent DBPSK remains invariant.',
+      'Under pure AWGN, the learned perceptron weights align closely with h_MF[n] (ρ > 0.9).',
+    ],
+    conclusion:
+      'Classical matched filtering is Bayes-optimal in linear AWGN; neural receivers rediscover correlation filtering from data and adapt to non-Gaussian/nonlinear impairments.',
+    presetConfig: {},
+  },
+  {
+    id: 'exp_ch6_ber_amc',
+    number: 'Experiment 15',
+    title: 'Multi-Scheme BER, Shannon Plane & Adaptive Modulation (AMC)',
+    moduleTarget: 'chapter6_rx',
+    objective:
+      'Verify ASK/FSK/PSK/QAM BER rankings under equal Eb/N0, map schemes onto the Shannon bandwidth–power plane, and evaluate AMC over mobile fading.',
+    instructions: [
+      'In Tab 3 (BER Performance), overlay BASK, BFSK, BPSK, DPSK, QPSK, and 16-QAM and verify BPSK overlaps QPSK.',
+      'In Tab 4 (BW–Power Trade-offs), raise target BER from 10⁻³ to 10⁻⁷ and observe each scheme shifting rightward while staying above the Shannon curve.',
+      'In Tab 6 (Adaptive Mod & Coding), select Mobile Multipath Fading and vary CQI feedback delay from 0 to 4 slots to observe goodput vs. outage.',
+    ],
+    parametersSummary: 'Ch. 6 Tabs 3–6 · Eb/N0 = 0–16 dB · MCS 0–8 (BPSK 1/2 to 256-QAM 5/6)',
+    expectedObservations: [
+      'BPSK and QPSK share identical theoretical BER vs. Eb/N0 while 16/64/256-QAM require progressively higher SNR.',
+      'AMC outperforms a fixed MCS baseline over fading channels by adapting modulation order and coding rate to SNR.',
+    ],
+    conclusion:
+      'Modern wireless standards (Wi-Fi, LTE, 5G NR) combine QAM spectral efficiency with closed-loop AMC to stay reliably close to Shannon capacity across dynamic channels.',
     presetConfig: {},
   },
 ];

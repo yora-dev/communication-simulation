@@ -29,6 +29,7 @@ const CHAPTER_FILTERS: { id: 'all' | TheoryChapterTag; label: string }[] = [
   { id: 'Ch. 3 · Analog Modulation', label: 'Ch. 3 · Analog Mod' },
   { id: 'Ch. 4 · Receivers & Noise', label: 'Ch. 4 · Receivers' },
   { id: 'Ch. 5 · Digital & OFDM', label: 'Ch. 5 · Digital' },
+  { id: 'Ch. 6 · Digital Reception', label: 'Ch. 6 · Reception' },
 ];
 
 export const TheoryPage: React.FC<TheoryPageProps> = ({

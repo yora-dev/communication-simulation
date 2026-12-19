@@ -7,6 +7,7 @@ import {
   BookOpen,
   Cpu,
   Film,
+  Gauge,
   GitCompare,
   Layers,
   Radio,
@@ -35,6 +36,7 @@ export type NavPageId =
   | 'pulse_mod'
   | 'digital_mod'
   | 'ofdm_lab'
+  | 'chapter6_rx'
   | 'theory';
 
 interface DashboardPageProps {
@@ -196,6 +198,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       title: 'Ch. 5D: Introductory OFDM',
       subtitle: 'IFFT/FFT multi-carrier synthesis, cyclic prefix, sinc orthogonality, PAPR & AWGN constellation.',
       icon: Layers,
+    },
+    {
+      id: 'chapter6_rx',
+      title: 'Ch. 6: Digital Reception & AMC',
+      subtitle: 'Coherent vs non-coherent detection, matched filter vs neural receiver, BER curves, BW–power trade-offs & adaptive MCS.',
+      icon: Gauge,
     },
     {
       id: 'theory',

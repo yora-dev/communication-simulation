@@ -324,7 +324,8 @@ export interface GuidedExperiment {
     | 'sampling_coding'
     | 'pulse_mod'
     | 'digital_mod'
-    | 'ofdm_lab';
+    | 'ofdm_lab'
+    | 'chapter6_rx';
   objective: string;
   instructions: string[];
   parametersSummary: string;
